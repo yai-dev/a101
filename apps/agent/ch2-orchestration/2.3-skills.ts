@@ -10,11 +10,13 @@ import Anthropic from '@anthropic-ai/sdk'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { readdir } from 'node:fs/promises'
 import { resolve, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 
 const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
 const MODEL = process.env.MODEL_ID ?? 'claude-opus-4-5'
 const WORKDIR = process.cwd()
+const AGENT_DIR = dirname(fileURLToPath(import.meta.url))
 
 // ── Skill Registry ────────────────────────────────────────────────────────────
 
@@ -77,7 +79,7 @@ class SkillRegistry {
 }
 
 const registry = new SkillRegistry()
-await registry.scan(join(WORKDIR, 'skills'))
+await registry.scan(join(AGENT_DIR, '..', 'skills'))
 
 // ── Tools ─────────────────────────────────────────────────────────────────────
 
