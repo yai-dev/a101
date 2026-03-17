@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronRight, Clock, BookOpen, PlayCircle } from 'lucide-react'
-import { chapters, allLessons, difficultyColor } from '@/data/curriculum'
+import { chapters, allLessons, totalDurationMinutes, difficultyColor } from '@/data/curriculum'
 import type { Dictionary, Locale } from '@/i18n'
 
 interface Props {
@@ -13,7 +13,7 @@ interface Props {
 
 export default function CurriculumClient({ dict, locale }: Props) {
   const cur = dict.curriculum
-  const [openChapters, setOpenChapters] = useState<Set<string>>(new Set(['chapter-1']))
+  const [openChapters, setOpenChapters] = useState<Set<string>>(new Set(['chapter-0']))
 
   const toggle = (id: string) => {
     setOpenChapters(prev => {
@@ -36,7 +36,7 @@ export default function CurriculumClient({ dict, locale }: Props) {
             {[
               { icon: BookOpen, label: `${chapters.length} ${cur.statsChapters}` },
               { icon: PlayCircle, label: `${allLessons.length} ${cur.statsLessons}` },
-              { icon: Clock, label: cur.statsTime },
+              { icon: Clock, label: locale === 'zh' ? `约 ${Math.round(totalDurationMinutes / 60)} 小时` : `~${Math.round(totalDurationMinutes / 60)} hours` },
             ].map(({ icon: Icon, label }) => (
               <div key={label} className="flex items-center gap-2 text-slate-400 text-sm">
                 <Icon size={15} className="text-teal-500" />
@@ -53,7 +53,7 @@ export default function CurriculumClient({ dict, locale }: Props) {
           const isOpen = openChapters.has(chapter.id)
           const chapterData = chapter[locale]
           const chapterLessons = chapter.lessons
-          const totalDuration = chapterLessons.reduce((acc, l) => acc + parseInt(l.duration), 0)
+          const totalDuration = chapterLessons.reduce((acc, l) => acc + (parseInt(l.duration) || 0), 0)
 
           return (
             <div
@@ -100,17 +100,14 @@ export default function CurriculumClient({ dict, locale }: Props) {
                   <div className="divide-y divide-midnight-border">
                     {chapterLessons.map((lesson, li) => {
                       const lessonData = lesson[locale]
-                      return (
-                        <Link
-                          key={lesson.slug}
-                          href={`/${locale}/${lesson.slug}`}
-                          className="flex items-center gap-4 px-6 py-4 hover:bg-slate-800/20 transition-colors duration-200 cursor-pointer group"
-                        >
-                          <div className="w-7 h-7 rounded-md bg-midnight border border-midnight-border flex items-center justify-center shrink-0 text-slate-500 group-hover:border-teal-800 group-hover:text-teal-400 transition-colors duration-200 font-mono text-xs">
+                      const isComingSoon = lesson.duration === 'coming soon'
+                      const inner = (
+                        <>
+                          <div className={`w-7 h-7 rounded-md bg-midnight border border-midnight-border flex items-center justify-center shrink-0 font-mono text-xs ${isComingSoon ? 'text-slate-600' : 'text-slate-500 group-hover:border-teal-800 group-hover:text-teal-400 transition-colors duration-200'}`}>
                             {li + 1}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-slate-300 group-hover:text-white text-sm font-medium transition-colors duration-200">
+                            <p className={`text-sm font-medium ${isComingSoon ? 'text-slate-600' : 'text-slate-300 group-hover:text-white transition-colors duration-200'}`}>
                               {lesson.chapter} {lessonData.title}
                             </p>
                             <p className="text-slate-600 text-xs mt-0.5 truncate">
@@ -118,16 +115,40 @@ export default function CurriculumClient({ dict, locale }: Props) {
                             </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className={`text-xs px-2 py-0.5 rounded-full border font-mono ${difficultyColor[lesson.difficulty]}`}
-                            >
-                              {cur.difficulty[lesson.difficulty]}
-                            </span>
-                            <span className="text-slate-500 text-xs flex items-center gap-1">
-                              <Clock size={10} />
-                              {lesson.duration}
-                            </span>
+                            {isComingSoon ? (
+                              <span className="text-xs px-2 py-0.5 rounded-full border font-mono text-slate-500 bg-slate-800/50 border-slate-700">
+                                {locale === 'zh' ? '即将上线' : 'coming soon'}
+                              </span>
+                            ) : (
+                              <>
+                                <span
+                                  className={`text-xs px-2 py-0.5 rounded-full border font-mono ${difficultyColor[lesson.difficulty]}`}
+                                >
+                                  {cur.difficulty[lesson.difficulty]}
+                                </span>
+                                <span className="text-slate-500 text-xs flex items-center gap-1">
+                                  <Clock size={10} />
+                                  {lesson.duration}
+                                </span>
+                              </>
+                            )}
                           </div>
+                        </>
+                      )
+                      return isComingSoon ? (
+                        <div
+                          key={lesson.slug}
+                          className="flex items-center gap-4 px-6 py-4 opacity-60 cursor-default"
+                        >
+                          {inner}
+                        </div>
+                      ) : (
+                        <Link
+                          key={lesson.slug}
+                          href={`/${locale}/${lesson.slug}`}
+                          className="flex items-center gap-4 px-6 py-4 hover:bg-slate-800/20 transition-colors duration-200 cursor-pointer group"
+                        >
+                          {inner}
                         </Link>
                       )
                     })}

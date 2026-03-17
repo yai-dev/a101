@@ -5,9 +5,10 @@
  * New: read_file / write_file / edit_file tools; HANDLERS routes tool names to functions.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
+
+import Anthropic from '@anthropic-ai/sdk'
 import { execa } from 'execa'
 
 const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
@@ -25,7 +26,9 @@ async function runBash(command: string): Promise<string> {
   try {
     const { stdout, stderr } = await execa(command, { shell: true, cwd: WORKDIR, timeout: 120_000 })
     return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runRead(path: string, limit?: number): Promise<string> {
@@ -35,7 +38,9 @@ async function runRead(path: string, limit?: number): Promise<string> {
       ? [...lines.slice(0, limit), `... (${lines.length - limit} more lines)`]
       : lines
     return truncated.join('\n').slice(0, 50_000)
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runWrite(path: string, content: string): Promise<string> {
@@ -44,7 +49,9 @@ async function runWrite(path: string, content: string): Promise<string> {
     await mkdir(dirname(abs), { recursive: true })
     await writeFile(abs, content)
     return `Wrote ${content.length} bytes to ${path}`
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runEdit(path: string, oldText: string, newText: string): Promise<string> {
@@ -54,7 +61,9 @@ async function runEdit(path: string, oldText: string, newText: string): Promise<
     if (!src.includes(oldText)) return `Error: text not found in ${path}`
     await writeFile(abs, src.replace(oldText, newText))
     return `Edited ${path}`
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 // Dispatch map: tool name → handler function.
@@ -70,14 +79,23 @@ const TOOLS: Anthropic.Tool[] = [
   {
     name: 'bash',
     description: 'Run a shell command. Returns stdout + stderr.',
-    input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
+    input_schema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string' },
+      },
+      required: ['command'],
+    },
   },
   {
     name: 'read_file',
     description: 'Read a file. Optionally limit to first N lines.',
     input_schema: {
       type: 'object',
-      properties: { path: { type: 'string' }, limit: { type: 'integer' } },
+      properties: {
+        path: { type: 'string' },
+        limit: { type: 'integer' },
+      },
       required: ['path'],
     },
   },
@@ -86,7 +104,10 @@ const TOOLS: Anthropic.Tool[] = [
     description: 'Write content to a file.',
     input_schema: {
       type: 'object',
-      properties: { path: { type: 'string' }, content: { type: 'string' } },
+      properties: {
+        path: { type: 'string' },
+        content: { type: 'string' },
+      },
       required: ['path', 'content'],
     },
   },
@@ -95,7 +116,11 @@ const TOOLS: Anthropic.Tool[] = [
     description: 'Replace exact text in a file. Fails if old_text not found.',
     input_schema: {
       type: 'object',
-      properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } },
+      properties: {
+        path: { type: 'string' },
+        old_text: { type: 'string' },
+        new_text: { type: 'string' },
+      },
       required: ['path', 'old_text', 'new_text'],
     },
   },
@@ -122,16 +147,22 @@ async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
   }
 }
 
-const history: Anthropic.MessageParam[] = []
-process.stdout.write('1.2 >> ')
-for await (const chunk of process.stdin) {
-  const query = (chunk as Buffer).toString().trim()
-  if (!query || query === 'q') break
-  history.push({ role: 'user', content: query })
-  await agentLoop(history)
-  const last = history.at(-1)!.content
-  if (Array.isArray(last)) {
-    for (const b of last) { if ('text' in b) process.stdout.write(b.text + '\n') }
+async function bootstrap() {
+  const history: Anthropic.MessageParam[] = []
+  process.stdout.write('1.2 >> ')
+  for await (const chunk of process.stdin) {
+    const query = (chunk as Buffer).toString().trim()
+    if (!query || query === 'q') break
+    history.push({ role: 'user', content: query })
+    await agentLoop(history)
+    const last = history.at(-1)!.content
+    if (Array.isArray(last)) {
+      for (const b of last) {
+        if ('text' in b) process.stdout.write(b.text + '\n')
+      }
+    }
+    process.stdout.write('\n1.2 >> ')
   }
-  process.stdout.write('\n1.2 >> ')
 }
+
+bootstrap()

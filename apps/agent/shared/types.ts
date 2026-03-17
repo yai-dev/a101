@@ -7,12 +7,21 @@
 
 import type Anthropic from '@anthropic-ai/sdk'
 
+export type JSONSchemaProperty = {
+  type: string
+  description?: string
+  items?: JSONSchemaProperty | { type: string; properties?: Record<string, JSONSchemaProperty>; required?: string[] }
+  properties?: Record<string, JSONSchemaProperty>
+  required?: string[]
+  enum?: string[]
+}
+
 export interface ToolDef {
   name: string
   description: string
   input_schema: {
     type: 'object'
-    properties: Record<string, { type: string; description?: string }>
+    properties: Record<string, JSONSchemaProperty>
     required?: string[]
   }
   run: (input: Record<string, unknown>) => Promise<string>

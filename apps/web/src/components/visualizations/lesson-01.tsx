@@ -44,7 +44,7 @@ const MSGS_PER_STEP: Msg[][] = [
   [{ role: 'assistant', detail: 'tool_use: bash', color: '#52525b' }],
   [{ role: 'tool_result', detail: 'file list...', color: '#059669' }],
   [
-    { role: 'assistant', detail: 'tool_use: edit_file', color: '#52525b' },
+    { role: 'assistant', detail: 'tool_use: bash', color: '#52525b' },
     { role: 'tool_result', detail: 'file updated', color: '#059669' },
   ],
   [{ role: 'assistant', detail: 'end_turn: Done!', color: '#7c3aed' }],

@@ -4,8 +4,8 @@
   --color-midnight: #0A0F1E;
   --color-midnight-card: #0F172A;
   --color-midnight-border: #1E293B;
-  --font-mono: var(--font-jetbrains), ui-monospace, 'Courier New', monospace;
-  --font-sans: var(--font-ibm-plex), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, 'Courier New', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace;
+  --font-sans: var(--font-ibm-plex), system-ui, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
 }
 
 html {

@@ -7,7 +7,9 @@
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
+
 import { execa } from 'execa'
+
 import type { ToolDef } from './types.js'
 
 const WORKDIR = process.cwd()
@@ -19,25 +21,30 @@ function safePath(p: string): string {
   return abs
 }
 
+// Run a shell command in a specific directory. Used by bashTool and by
+// Sandbox.run (5.4) to execute commands inside git worktrees.
+export async function runBashIn(command: string, cwd: string): Promise<string> {
+  const blocked = ['rm -rf /', 'sudo', '> /dev/']
+  if (blocked.some(b => command.includes(b))) return 'Error: command blocked'
+  try {
+    const { stdout, stderr } = await execa(command, { shell: true, cwd, timeout: 120_000 })
+    return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
+}
+
 export const bashTool: ToolDef = {
   name: 'bash',
   description: 'Run a shell command. Returns combined stdout + stderr.',
   input_schema: {
     type: 'object',
-    properties: { command: { type: 'string', description: 'Shell command to run' } },
+    properties: {
+      command: { type: 'string', description: 'Shell command to run' },
+    },
     required: ['command'],
   },
-  run: async ({ command }) => {
-    const cmd = command as string
-    const blocked = ['rm -rf /', 'sudo', '> /dev/']
-    if (blocked.some(b => cmd.includes(b))) return 'Error: command blocked'
-    try {
-      const { stdout, stderr } = await execa(cmd, { shell: true, cwd: WORKDIR, timeout: 120_000 })
-      return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
-    } catch (e) {
-      return `Error: ${(e as Error).message}`
-    }
-  },
+  run: ({ command }) => runBashIn(command as string, WORKDIR),
 }
 
 export const readFileTool: ToolDef = {
@@ -114,3 +121,5 @@ export const editFileTool: ToolDef = {
 }
 
 export const BASE_TOOLS: ToolDef[] = [bashTool, readFileTool, writeFileTool, editFileTool]
+
+export const BASE_API_TOOLS = BASE_TOOLS.map(({ run: _, ...schema }) => schema)

@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense, lazy } from 'react'
 import { notFound } from 'next/navigation'
-import { ChevronLeft, ChevronRight, Clock, ArrowLeft, Info, Lightbulb, AlertTriangle, Terminal } from 'lucide-react'
+import { codeToTokens, type BundledLanguage } from 'shiki'
+import { ChevronLeft, ChevronRight, Clock, ArrowLeft, Info, Lightbulb, AlertTriangle, Terminal, Github } from 'lucide-react'
 import {
   allLessons,
   chapters,
@@ -51,23 +52,31 @@ const vizRegistry: Record<string, React.LazyExoticComponent<React.ComponentType<
   'lesson-13': lazy(() => import('@/components/visualizations/lesson-13')),
   'lesson-14': lazy(() => import('@/components/visualizations/lesson-14')),
   'lesson-15': lazy(() => import('@/components/visualizations/lesson-15')),
+  'lesson-16': lazy(() => import('@/components/visualizations/lesson-16')),
+  'lesson-17': lazy(() => import('@/components/visualizations/lesson-17')),
+  'lesson-18': lazy(() => import('@/components/visualizations/lesson-18')),
+  'lesson-19': lazy(() => import('@/components/visualizations/lesson-19')),
 }
 
 function LessonVisualization({ slug, locale }: { slug: string; locale: string }) {
   const VizComponent = vizRegistry[slug]
   if (!VizComponent) return null
+  const heading = locale === 'zh' ? '互动演示' : 'Interactive Demo'
   return (
-    <Suspense fallback={
-      <div className="min-h-[420px] animate-pulse rounded-xl bg-midnight-card border border-midnight-border" />
-    }>
-      <VizComponent locale={locale} />
-    </Suspense>
+    <div>
+      <h2 className="font-mono text-xl font-semibold text-white mb-4">{heading}</h2>
+      <Suspense fallback={
+        <div className="min-h-[420px] animate-pulse rounded-xl bg-midnight-card border border-midnight-border" />
+      }>
+        <VizComponent locale={locale} />
+      </Suspense>
+    </div>
   )
 }
 
 // ── Content block renderer ────────────────────────────────────────────────────
 
-function ContentBlock({ section }: { section: ContentSection }) {
+async function ContentBlock({ section }: { section: ContentSection }) {
   if (section.callout) {
     const styles = {
       info:    { Icon: Info,          border: 'border-sky-500/30',   bg: 'bg-sky-500/8',   color: 'text-sky-400'   },
@@ -83,15 +92,29 @@ function ContentBlock({ section }: { section: ContentSection }) {
     )
   }
   if (section.code) {
+    // codeToTokens runs at build time (static export) — no runtime JS, no HTML injection
+    const { tokens, bg, fg } = await codeToTokens(section.code.snippet, {
+      lang: section.code.lang as BundledLanguage,
+      theme: 'github-dark-default',
+    })
     return (
-      <div className="rounded-lg overflow-hidden border border-midnight-border">
+      <div className="rounded-lg overflow-hidden border border-midnight-border max-w-full">
         <div className="flex items-center px-4 py-2 bg-slate-900/60 border-b border-midnight-border">
           <span className="text-slate-500 text-xs font-mono">{section.code.lang}</span>
         </div>
-        <pre className="p-4 overflow-x-auto bg-midnight-card">
-          <code className="font-mono text-slate-300 text-[13px] leading-6">
-            {section.code.snippet}
-          </code>
+        <pre
+          className="p-4 text-[13px] leading-6 whitespace-pre-wrap break-words font-mono overflow-x-hidden"
+          style={{ backgroundColor: bg, color: fg }}
+        >
+          {tokens.map((line, li) => (
+            <div key={li}>
+              {line.length === 0
+                ? '\n'
+                : line.map((token, ti) => (
+                    <span key={ti} style={{ color: token.color }}>{token.content}</span>
+                  ))}
+            </div>
+          ))}
         </pre>
       </div>
     )
@@ -122,7 +145,7 @@ function SidebarNav({ lessons, currentSlug, locale }: {
     <div className="space-y-5">
       {chapters.map(chapter => (
         <div key={chapter.id}>
-          <p className="text-slate-600 text-xs font-mono uppercase mb-1.5">
+          <p className="text-slate-600 text-xs uppercase tracking-wide mb-1.5">
             {chapter[locale as Locale].title}
           </p>
           <ul className="space-y-0.5">
@@ -269,23 +292,31 @@ export default async function LessonPage({
 
             {/* Lesson header */}
             <div className="mb-8 pb-8 border-b border-midnight-border">
-              <div className="flex flex-wrap items-center gap-2 mb-4">
-                <span className={`text-xs px-2 py-0.5 rounded-full border font-mono ${difficultyColor[lesson.difficulty]}`}>
-                  {l.difficulty[lesson.difficulty]}
-                </span>
-                <span className="text-slate-600 font-mono text-xs">{lesson.chapter}</span>
-                <span className="flex items-center gap-1 text-slate-500 text-xs">
-                  <Clock size={11} />
-                  {lesson.duration}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`text-xs px-2 py-0.5 rounded-full border font-mono ${difficultyColor[lesson.difficulty]}`}>
+                    {l.difficulty[lesson.difficulty]}
+                  </span>
+                  <span className="text-slate-600 font-mono text-xs">{lesson.chapter}</span>
+                  <span className="flex items-center gap-1 text-slate-500 text-xs">
+                    <Clock size={11} />
+                    {lesson.duration}
+                  </span>
+                </div>
+                {lesson.sourceFile && (
+                  <a
+                    href={`https://github.com/yai-dev/a101/blob/master/${lesson.sourceFile}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-200 transition-colors font-mono border border-midnight-border hover:border-slate-600 rounded-md px-2.5 py-1"
+                  >
+                    <Github size={12} />
+                    {lesson.sourceFile.split('/').pop()}
+                  </a>
+                )}
               </div>
               <h1 className="font-mono text-3xl font-bold text-white mb-2">{lessonData.title}</h1>
               <p className="text-slate-400 text-base">{lessonData.subtitle}</p>
-            </div>
-
-            {/* Viz slot */}
-            <div className="mb-10">
-              <LessonVisualization slug={slug} locale={locale} />
             </div>
 
             {/* Content */}
@@ -304,6 +335,9 @@ export default async function LessonPage({
                   <p className="text-slate-300 leading-relaxed text-[15px]">{lessonData.problem}</p>
                 </div>
               )}
+
+              {/* Viz slot — after problem, before how-it-works */}
+              <LessonVisualization slug={slug} locale={locale} />
 
               {/* How It Works */}
               {lessonData.sections.length > 0 && (
@@ -328,6 +362,40 @@ export default async function LessonPage({
 
               {/* Try It */}
               <TryItBlock data={lessonData.tryIt} locale={locale} />
+
+              {/* Build It */}
+              {lessonData.implementationSteps && lessonData.implementationSteps.length > 0 && (
+                <div>
+                  <h2 className="font-mono text-xl font-semibold text-white mb-6">
+                    {locale === 'zh' ? '动手构建' : 'Build It'}
+                  </h2>
+                  <div className="space-y-0">
+                    {lessonData.implementationSteps.map((step, i) => (
+                      <div key={i} className="flex gap-4">
+                        {/* Step number column */}
+                        <div className="flex flex-col items-center">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-teal-700/50 bg-teal-900/20 font-mono text-xs font-bold text-teal-400">
+                            {i + 1}
+                          </div>
+                          {i < lessonData.implementationSteps!.length - 1 && (
+                            <div className="mt-1 w-px flex-1 bg-gradient-to-b from-teal-800/40 to-transparent min-h-[2rem]" />
+                          )}
+                        </div>
+                        {/* Step content */}
+                        <div className={`pb-6 ${i < lessonData.implementationSteps!.length - 1 ? '' : ''}`}>
+                          {step.title && (
+                            <h3 className="font-mono text-sm font-semibold text-slate-200 mb-2 mt-1">{step.title}</h3>
+                          )}
+                          {step.body && (
+                            <p className="text-slate-400 text-sm leading-relaxed mb-3">{step.body}</p>
+                          )}
+                          <ContentBlock section={step} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Prev / Next */}

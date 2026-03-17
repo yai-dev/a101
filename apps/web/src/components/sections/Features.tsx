@@ -1,7 +1,7 @@
-import { Brain, Wrench, Network } from 'lucide-react'
+import { Brain, Wrench, Network, Sparkles } from 'lucide-react'
 import type { Dictionary } from '@/i18n'
 
-const icons = [Brain, Wrench, Network]
+const icons = [Brain, Wrench, Network, Sparkles]
 
 interface FeaturesProps {
   dict: Dictionary['features']
@@ -19,7 +19,7 @@ export default function Features({ dict }: FeaturesProps) {
         </div>
 
         {/* Feature cards */}
-        <div className="grid md:grid-cols-3 gap-6">
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
           {dict.items.map((item, i) => {
             const Icon = icons[i]
             return (

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { locales, getDictionary, type Locale } from '@/i18n'
+import { chapters, allLessons, totalDurationMinutes } from '@/data/curriculum'
 
 export function generateStaticParams() {
   return locales.map(locale => ({ locale }))
@@ -29,10 +30,16 @@ export default async function LocaleLandingPage({
 }) {
   const { locale } = await params
   const dict = await getDictionary(locale as Locale)
+  const statsHours = Math.round(totalDurationMinutes / 60)
+  const heroStats = [
+    { value: String(chapters.length), label: dict.hero.stats[0].label },
+    { value: String(allLessons.length), label: dict.hero.stats[1].label },
+    { value: `~${statsHours}h`, label: dict.hero.stats[2].label },
+  ]
 
   return (
     <>
-      <Hero dict={dict.hero} locale={locale as Locale} />
+      <Hero dict={dict.hero} locale={locale as Locale} stats={heroStats} />
       <Features dict={dict.features} />
       <CoursePreview dict={dict.coursePreview} locale={locale as Locale} />
       <OpenSource dict={dict.openSource} />

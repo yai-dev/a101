@@ -6,10 +6,12 @@ import AgentLoopDAG from './AgentLoopDAG'
 interface HeroProps {
   dict: Dictionary['hero']
   locale: Locale
+  stats?: Array<{ value: string; label: string }>
 }
 
-export default function Hero({ dict, locale }: HeroProps) {
+export default function Hero({ dict, locale, stats: statsOverride }: HeroProps) {
   const [word1, word2, word3] = dict.headline
+  const stats = statsOverride ?? dict.stats
 
   return (
     <section className="relative min-h-screen flex items-center grid-bg overflow-hidden">
@@ -67,10 +69,10 @@ export default function Hero({ dict, locale }: HeroProps) {
 
             {/* Stats */}
             <div className="flex flex-wrap gap-8 mt-12 pt-8 border-t border-slate-800/60">
-              {dict.stats.map(({ value, label }, i) => (
+              {stats.map(({ value, label }, i) => (
                 <div key={label}>
                   <div
-                    className={`font-mono text-2xl font-bold ${i === dict.stats.length - 1 ? 'text-orange-400' : 'text-white'}`}
+                    className={`font-mono text-2xl font-bold ${i === stats.length - 1 ? 'text-orange-400' : 'text-white'}`}
                   >
                     {value}
                   </div>

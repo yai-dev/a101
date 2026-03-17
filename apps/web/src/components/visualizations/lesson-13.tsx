@@ -5,73 +5,94 @@ import { StepControls } from '@/components/visualizations/shared/StepControls'
 
 const STEPS = {
   en: [
-    { title: 'Typed Messages', desc: 'Protocols add type and requestId to mailbox messages. Both sides know what kind of exchange they\'re in.' },
-    { title: 'shutdown_request →', desc: "Lead sends shutdown_request with requestId='req_abc'. Teammate receives it." },
-    { title: 'Teammate Decides', desc: "Not a forced kill — it's a polite request. Teammate can accept or reject." },
-    { title: 'shutdown_ack ←', desc: "Same requestId in the response. shutdown_ack confirms clean exit." },
-    { title: 'Plan Approval Mode', desc: 'Teammates in plan_mode submit plans before acting. Same request-response pattern.' },
-    { title: 'plan_submit →', desc: 'Teammate designs a plan and sends plan_submit with requestId.' },
-    { title: 'plan_response ←', desc: 'Lead approves or rejects with feedback. Same requestId links request to response.' },
+    { title: 'The Team', desc: 'Each agent runs in its own Worker thread. File-based mailboxes enable async communication.' },
+    { title: 'Lead Assigns Work', desc: "deliver(from='lead', to='coder', content='Build login module')" },
+    { title: 'Coder Reads Inbox', desc: "drain('coder') reads all lines then clears the file. Message consumed once." },
+    { title: 'Independent Work', desc: "Coder runs its own agent loop. It doesn't share memory with Lead." },
+    { title: 'Coder Reports Back', desc: "deliver(from='coder', to='lead', content='login module complete')" },
+    { title: 'Lead Routes to Reviewer', desc: 'Lead reads result, assigns review task to Reviewer.' },
+    { title: 'File-Based Coordination', desc: 'No shared memory, no locks. All coordination through append-only .jsonl files.' },
   ],
   zh: [
-    { title: '类型化消息', desc: '协议为邮箱消息添加类型和 requestId，双方都知道当前是什么类型的交互。' },
-    { title: 'shutdown_request →', desc: 'Lead 发送含 requestId 的 shutdown_request，队员接收。' },
-    { title: '队员决定', desc: '不是强制关闭——这是礼貌请求，队员可以接受或拒绝。' },
-    { title: 'shutdown_ack ←', desc: '响应中包含相同的 requestId，shutdown_ack 确认干净退出。' },
-    { title: '计划审批模式', desc: '处于 plan_mode 的队员在行动前提交计划，使用相同的请求-响应模式。' },
-    { title: 'plan_submit →', desc: '队员设计计划并发送含 requestId 的 plan_submit。' },
-    { title: 'plan_response ←', desc: 'Lead 附带反馈审批或拒绝，相同的 requestId 关联请求与响应。' },
+    { title: '团队', desc: '每个 Agent 在自己的 Worker 线程中运行，基于文件的邮箱实现异步通信。' },
+    { title: 'Lead 分配工作', desc: "deliver(from='lead', to='coder', content='构建登录模块')" },
+    { title: 'Coder 读取收件箱', desc: "drain('coder') 读取所有行然后清空文件，消息只被消费一次。" },
+    { title: '独立工作', desc: 'Coder 运行自己的 Agent 循环，不与 Lead 共享内存。' },
+    { title: 'Coder 汇报', desc: "deliver(from='coder', to='lead', content='登录模块完成')" },
+    { title: 'Lead 路由给 Reviewer', desc: 'Lead 读取结果，将审查任务分配给 Reviewer。' },
+    { title: '基于文件的协调', desc: '无共享内存，无锁，所有协调通过仅追加的 .jsonl 文件完成。' },
   ],
 }
 
-const LEAD_X = 130
-const MATE_X = 390
-const LIFELINE_TOP = 50
-const LIFELINE_BOT = 300
-
-interface Arrow {
-  y: number
-  fromX: number
-  toX: number
-  label: string
-  color: string
+const AGENTS = {
+  lead: { cx: 260, cy: 70, r: 36, label: 'Lead', color: '#818cf8', fill: '#1e1b4b' },
+  coder: { cx: 110, cy: 220, r: 36, label: 'Coder', color: '#34d399', fill: '#022c22' },
+  reviewer: { cx: 410, cy: 220, r: 36, label: 'Reviewer', color: '#fb923c', fill: '#2c1400' },
 }
 
-interface ThinkBubble {
-  x: number
-  y: number
+const INBOXES = {
+  lead: { x: 224, y: 112, w: 72, h: 22 },
+  coder: { x: 74, y: 262, w: 72, h: 22 },
+  reviewer: { x: 374, y: 262, w: 72, h: 22 },
+}
+
+interface Msg {
+  id: string
+  from: 'lead' | 'coder' | 'reviewer'
+  to: 'lead' | 'coder' | 'reviewer'
   text: string
 }
 
 interface State {
-  arrows: Arrow[]
-  think: ThinkBubble | null
-  mode: 'shutdown' | 'plan'
+  activeAgents: Array<'lead' | 'coder' | 'reviewer'>
+  inboxMessages: Partial<Record<'lead' | 'coder' | 'reviewer', string>>
+  flyingMsg: Msg | null
+  coderPulse: boolean
+  showFileIcon: boolean
 }
 
 function getState(step: number): State {
-  const arrows: Arrow[] = []
-  let think: ThinkBubble | null = null
-  const mode: 'shutdown' | 'plan' = step < 4 ? 'shutdown' : 'plan'
+  const state: State = {
+    activeAgents: [],
+    inboxMessages: {},
+    flyingMsg: null,
+    coderPulse: false,
+    showFileIcon: false,
+  }
 
-  if (step >= 1 && step <= 3) {
-    arrows.push({ y: 110, fromX: LEAD_X, toX: MATE_X, label: 'shutdown_request [req_abc]', color: '#f59e0b' })
+  if (step >= 0) state.activeAgents = ['lead', 'coder', 'reviewer']
+
+  if (step === 1) {
+    state.flyingMsg = { id: 'msg1', from: 'lead', to: 'coder', text: 'Build login module' }
   }
   if (step === 2) {
-    think = { x: MATE_X, y: 140, text: 'accept or reject?' }
+    state.inboxMessages.coder = 'Build login module'
   }
   if (step === 3) {
-    arrows.push({ y: 110, fromX: LEAD_X, toX: MATE_X, label: 'shutdown_request [req_abc]', color: '#f59e0b' })
-    arrows.push({ y: 170, fromX: MATE_X, toX: LEAD_X, label: 'shutdown_ack [req_abc]', color: '#34d399' })
+    state.coderPulse = true
   }
-  if (step >= 5) {
-    arrows.push({ y: 110, fromX: MATE_X, toX: LEAD_X, label: 'plan_submit [req_xyz]', color: '#818cf8' })
+  if (step === 4) {
+    state.flyingMsg = { id: 'msg2', from: 'coder', to: 'lead', text: 'login module complete' }
   }
-  if (step >= 6) {
-    arrows.push({ y: 170, fromX: LEAD_X, toX: MATE_X, label: 'plan_response [req_xyz] APPROVED', color: '#34d399' })
+  if (step === 5) {
+    state.inboxMessages.lead = 'login module complete'
+    state.flyingMsg = { id: 'msg3', from: 'lead', to: 'reviewer', text: 'Review login module' }
+  }
+  if (step === 6) {
+    state.showFileIcon = true
+    state.activeAgents = ['lead', 'coder', 'reviewer']
   }
 
-  return { arrows, think, mode }
+  return state
+}
+
+function getMsgPath(from: keyof typeof AGENTS, to: keyof typeof AGENTS): string {
+  const f = AGENTS[from]
+  const t = AGENTS[to]
+  const ti = INBOXES[to]
+  const mx = (ti.x + ti.w / 2)
+  const my = ti.y
+  return `M${f.cx},${f.cy + f.r} Q${(f.cx + mx) / 2},${f.cy + f.r + 30} ${mx},${my}`
 }
 
 export default function Lesson13Viz({ locale = 'en' }: { locale?: string }) {
@@ -80,89 +101,114 @@ export default function Lesson13Viz({ locale = 'en' }: { locale?: string }) {
     useSteppedVisualization({ totalSteps: 7, autoPlayInterval: 2200 })
 
   const state = getState(currentStep)
-  const isShutdown = state.mode === 'shutdown'
 
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-[#1e293b] bg-[#0f172a] p-4 sm:p-5">
-        {/* Mode tab indicator */}
-        <div className="flex gap-2 mb-3">
-          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${isShutdown ? 'bg-amber-900/40 text-amber-300 border border-amber-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
-            shutdown handshake
-          </div>
-          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${!isShutdown ? 'bg-violet-900/40 text-violet-300 border border-violet-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
-            plan approval
-          </div>
-        </div>
-
         <div className="overflow-x-auto">
-          <svg viewBox="0 0 520 320" className="w-full min-w-[340px]" style={{ height: '220px' }}>
-            {/* Lifeline headers */}
-            <rect x={LEAD_X - 44} y="12" width="88" height="28" rx="5"
-              fill="#1e1b4b" stroke="#818cf8" strokeWidth="1.2" />
-            <text x={LEAD_X} y="30" textAnchor="middle" fill="#a5b4fc" fontSize="11" fontWeight="600" fontFamily="sans-serif">Lead</text>
+          <svg viewBox="0 0 520 320" className="w-full min-w-[340px]" style={{ height: '240px' }}>
+            {/* Edges (faint) */}
+            <line x1={AGENTS.lead.cx} y1={AGENTS.lead.cy + AGENTS.lead.r}
+              x2={AGENTS.coder.cx} y2={AGENTS.coder.cy - AGENTS.coder.r}
+              stroke="#1e293b" strokeWidth="1" strokeDasharray="4 3" />
+            <line x1={AGENTS.lead.cx} y1={AGENTS.lead.cy + AGENTS.lead.r}
+              x2={AGENTS.reviewer.cx} y2={AGENTS.reviewer.cy - AGENTS.reviewer.r}
+              stroke="#1e293b" strokeWidth="1" strokeDasharray="4 3" />
 
-            <rect x={MATE_X - 48} y="12" width="96" height="28" rx="5"
-              fill="#0f2318" stroke="#34d399" strokeWidth="1.2" />
-            <text x={MATE_X} y="30" textAnchor="middle" fill="#6ee7b7" fontSize="11" fontWeight="600" fontFamily="sans-serif">Teammate</text>
+            {/* Agents */}
+            {(Object.entries(AGENTS) as Array<[keyof typeof AGENTS, typeof AGENTS.lead]>).map(([key, ag]) => {
+              const active = state.activeAgents.includes(key)
+              return (
+                <g key={key}>
+                  <motion.circle
+                    cx={ag.cx} cy={ag.cy} r={ag.r}
+                    fill={ag.fill}
+                    stroke={active ? ag.color : '#334155'}
+                    strokeWidth={active ? 1.5 : 1}
+                    animate={state.coderPulse && key === 'coder'
+                      ? { stroke: [ag.color, '#ffffff', ag.color], strokeWidth: [1.5, 2.5, 1.5] }
+                      : {}}
+                    transition={{ duration: 1, repeat: Infinity }}
+                  />
+                  <text x={ag.cx} y={ag.cy + 5} textAnchor="middle"
+                    fill={active ? ag.color : '#475569'} fontSize="11" fontWeight="600" fontFamily="sans-serif">
+                    {ag.label}
+                  </text>
+                  {state.coderPulse && key === 'coder' && (
+                    <>
+                      {[0, 1, 2].map(i => (
+                        <motion.circle key={i}
+                          cx={ag.cx - 12 + i * 12} cy={ag.cy + 16} r="2.5"
+                          fill={ag.color}
+                          animate={{ opacity: [0.2, 1, 0.2], y: [0, -4, 0] }}
+                          transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.25 }}
+                        />
+                      ))}
+                    </>
+                  )}
+                </g>
+              )
+            })}
 
-            {/* Lifelines */}
-            <line x1={LEAD_X} y1={LIFELINE_TOP} x2={LEAD_X} y2={LIFELINE_BOT}
-              stroke="#334155" strokeWidth="1" strokeDasharray="4 4" />
-            <line x1={MATE_X} y1={LIFELINE_TOP} x2={MATE_X} y2={LIFELINE_BOT}
-              stroke="#334155" strokeWidth="1" strokeDasharray="4 4" />
-
-            {/* Activation boxes */}
-            <rect x={LEAD_X - 5} y={LIFELINE_TOP} width="10" height={LIFELINE_BOT - LIFELINE_TOP}
-              fill="#818cf8" fillOpacity="0.08" rx="2" />
-            <rect x={MATE_X - 5} y={LIFELINE_TOP} width="10" height={LIFELINE_BOT - LIFELINE_TOP}
-              fill="#34d399" fillOpacity="0.08" rx="2" />
-
-            {/* Arrows */}
-            <AnimatePresence>
-              {state.arrows.map((arr, i) => {
-                const dir = arr.toX > arr.fromX ? 1 : -1
-                const midX = (arr.fromX + arr.toX) / 2
-                return (
-                  <motion.g key={`${i}-${arr.label}`}
-                    initial={{ opacity: 0, x: arr.fromX > arr.toX ? 10 : -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.35 }}>
-                    <line
-                      x1={arr.fromX + dir * 6} y1={arr.y}
-                      x2={arr.toX - dir * 6} y2={arr.y}
-                      stroke={arr.color} strokeWidth="1.5"
-                      markerEnd={`url(#arr-${i})`}
-                    />
-                    <rect x={midX - 82} y={arr.y - 14} width="164" height="14" rx="3"
-                      fill="#0f172a" />
-                    <text x={midX} y={arr.y - 4} textAnchor="middle"
-                      fill={arr.color} fontSize="8.5" fontFamily="var(--font-mono)">
-                      {arr.label}
+            {/* Inbox trays */}
+            {(Object.entries(INBOXES) as Array<[keyof typeof INBOXES, typeof INBOXES.lead]>).map(([key, inbox]) => {
+              const hasMsg = !!state.inboxMessages[key]
+              const agColor = AGENTS[key].color
+              return (
+                <g key={key}>
+                  <rect x={inbox.x} y={inbox.y} width={inbox.w} height={inbox.h} rx="4"
+                    fill={hasMsg ? '#0f2318' : '#0f172a'}
+                    stroke={hasMsg ? agColor : '#334155'}
+                    strokeWidth={hasMsg ? 1.2 : 0.8}
+                  />
+                  <AnimatePresence>
+                    {hasMsg && (
+                      <motion.text
+                        key="msg"
+                        x={inbox.x + inbox.w / 2} y={inbox.y + 14}
+                        textAnchor="middle"
+                        fill={agColor} fontSize="7" fontFamily="var(--font-mono)"
+                        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                      >
+                        {state.inboxMessages[key]}
+                      </motion.text>
+                    )}
+                  </AnimatePresence>
+                  {!hasMsg && (
+                    <text x={inbox.x + inbox.w / 2} y={inbox.y + 14} textAnchor="middle"
+                      fill="#334155" fontSize="7.5" fontFamily="var(--font-mono)">
+                      inbox (empty)
                     </text>
-                    <defs>
-                      <marker id={`arr-${i}`} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-                        <path d="M0,0 L0,6 L6,3 z" fill={arr.color} />
-                      </marker>
-                    </defs>
-                  </motion.g>
-                )
-              })}
+                  )}
+                </g>
+              )
+            })}
+
+            {/* Flying message */}
+            <AnimatePresence>
+              {state.flyingMsg && (
+                <motion.g key={state.flyingMsg.id}>
+                  <motion.circle
+                    r="6" fill="#0d9488" stroke="#2dd4bf" strokeWidth="1"
+                    initial={{ offsetDistance: '0%' }}
+                    animate={{ offsetDistance: '100%' }}
+                    transition={{ duration: 0.8, ease: 'easeInOut' }}
+                    style={{
+                      offsetPath: `path("${getMsgPath(state.flyingMsg.from, state.flyingMsg.to)}")`,
+                    }}
+                  />
+                </motion.g>
+              )}
             </AnimatePresence>
 
-            {/* Think bubble */}
+            {/* File icon for step 6 */}
             <AnimatePresence>
-              {state.think && (
-                <motion.g initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-                  <rect x={state.think.x - 52} y={state.think.y - 10} width="104" height="22" rx="11"
-                    fill="#1a2234" stroke="#334155" strokeWidth="1" />
-                  <text x={state.think.x} y={state.think.y + 5} textAnchor="middle"
-                    fill="#94a3b8" fontSize="9" fontFamily="var(--font-mono)">
-                    {state.think.text}
-                  </text>
-                  <circle cx={state.think.x - 28} cy={state.think.y + 16} r="3" fill="#1a2234" stroke="#334155" strokeWidth="0.8" />
-                  <circle cx={state.think.x - 22} cy={state.think.y + 22} r="2" fill="#1a2234" stroke="#334155" strokeWidth="0.8" />
+              {state.showFileIcon && (
+                <motion.g initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                  <rect x="220" y="145" width="80" height="28" rx="4"
+                    fill="#0f1a30" stroke="#334155" strokeWidth="1" />
+                  <text x="228" y="157" fill="#818cf8" fontSize="8" fontFamily="var(--font-mono)">📄 mailbox</text>
+                  <text x="228" y="167" fill="#475569" fontSize="7.5" fontFamily="var(--font-mono)">.jsonl (append-only)</text>
                 </motion.g>
               )}
             </AnimatePresence>

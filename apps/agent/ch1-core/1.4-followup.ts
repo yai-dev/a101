@@ -6,13 +6,18 @@
  *      history so the agent remembers the full conversation.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
 import { createInterface } from 'node:readline'
+
+import Anthropic from '@anthropic-ai/sdk'
 import { execa } from 'execa'
 
-const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
+const client = new Anthropic({
+  ...(process.env.ANTHROPIC_BASE_URL
+    ? { baseURL: process.env.ANTHROPIC_BASE_URL }
+    : {}),
+})
 const MODEL = process.env.MODEL_ID ?? 'claude-opus-4-5'
 const WORKDIR = process.cwd()
 
@@ -64,7 +69,9 @@ async function runBash(command: string): Promise<string> {
   try {
     const { stdout, stderr } = await execa(command, { shell: true, cwd: WORKDIR, timeout: 120_000 })
     return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runRead(path: string, limit?: number): Promise<string> {
@@ -74,7 +81,9 @@ async function runRead(path: string, limit?: number): Promise<string> {
       ? [...lines.slice(0, limit), `... (${lines.length - limit} more lines)`]
       : lines
     return truncated.join('\n').slice(0, 50_000)
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runWrite(path: string, content: string): Promise<string> {
@@ -83,7 +92,9 @@ async function runWrite(path: string, content: string): Promise<string> {
     await mkdir(dirname(abs), { recursive: true })
     await writeFile(abs, content)
     return `Wrote ${content.length} bytes to ${path}`
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 async function runEdit(path: string, oldText: string, newText: string): Promise<string> {
@@ -93,7 +104,9 @@ async function runEdit(path: string, oldText: string, newText: string): Promise<
     if (!src.includes(oldText)) return `Error: text not found in ${path}`
     await writeFile(abs, src.replace(oldText, newText))
     return `Edited ${path}`
-  } catch (e) { return `Error: ${(e as Error).message}` }
+  } catch (e) {
+    return `Error: ${(e as Error).message}`
+  }
 }
 
 const HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<string>> = {
@@ -104,10 +117,54 @@ const HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<strin
 }
 
 const TOOLS: Anthropic.Tool[] = [
-  { name: 'bash', description: 'Run a shell command.', input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
-  { name: 'read_file', description: 'Read a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, limit: { type: 'integer' } }, required: ['path'] } },
-  { name: 'write_file', description: 'Write a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-  { name: 'edit_file', description: 'Replace exact text in a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['path', 'old_text', 'new_text'] } },
+  {
+    name: 'bash',
+    description: 'Run a shell command.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string' },
+      },
+      required: ['command'],
+    },
+  },
+  {
+    name: 'read_file',
+    description: 'Read a file.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        limit: { type: 'integer' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'write_file',
+    description: 'Write a file.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        content: { type: 'string' },
+      },
+      required: ['path', 'content'],
+    },
+  },
+  {
+    name: 'edit_file',
+    description: 'Replace exact text in a file.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        old_text: { type: 'string' },
+        new_text: { type: 'string' },
+      },
+      required: ['path', 'old_text', 'new_text'],
+    },
+  },
 ]
 
 const SYSTEM = `You are a coding agent at ${WORKDIR}. Use tools to complete tasks.
@@ -171,23 +228,27 @@ async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
   steering.close()
 }
 
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
+
 // Collect all stdin data first (handles both interactive and piped input),
 // then start agentLoop. This avoids the conflict between the outer read
 // and the readline interface created inside createSteeringQueue.
-const history: Anthropic.MessageParam[] = []
-process.stdout.write('3.2.2 >> ')
-const firstLine = await new Promise<string>(res => {
-  let buf = ''
-  process.stdin.once('data', chunk => { buf += chunk.toString() })
-  process.stdin.once('end', () => res(buf.trim()))
-  // For interactive TTY: readline emits line events, but data arrives before end
-  process.stdin.resume()
-  // Give data event a chance to fire before we rely on 'end'
-  setTimeout(() => {
-    if (buf) res(buf.split('\n')[0].trim())
-  }, 50)
-})
-if (firstLine && firstLine !== 'q') {
-  history.push({ role: 'user', content: firstLine })
-  await agentLoop(history)
+async function bootstrap() {
+  const history: Anthropic.MessageParam[] = []
+  process.stdout.write('1.4 >> ')
+  const firstLine = await new Promise<string>(res => {
+    let buf = ''
+    process.stdin.once('data', chunk => { buf += chunk.toString() })
+    process.stdin.once('end', () => res(buf.trim()))
+    process.stdin.resume()
+    setTimeout(() => {
+      if (buf) res(buf.split('\n')[0].trim())
+    }, 50)
+  })
+  if (firstLine && firstLine !== 'q') {
+    history.push({ role: 'user', content: firstLine })
+    await agentLoop(history)
+  }
 }
+
+bootstrap()

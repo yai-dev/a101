@@ -5,235 +5,168 @@ import { StepControls } from '@/components/visualizations/shared/StepControls'
 
 const STEPS = {
   en: [
-    { title: 'Self-Governing Agents', desc: 'No coordinator. Agents use an idle→poll→claim→work cycle to self-assign tasks.' },
-    { title: 'Idle Timer', desc: 'Agent counts idle rounds. After timeout, it switches to poll mode.' },
-    { title: 'Poll Task Board', desc: "Agent scans task files. Finds T1: owner='' and blockedBy=[]." },
-    { title: 'Atomic Claim', desc: 'acquireTask(): rename task_1.json → task_1.json.claiming atomically. If rename fails, another agent claimed it first.' },
-    { title: 'Working', desc: "Agent writes its name into owner field. Starts execution." },
-    { title: 'Independent Polling', desc: "Agent-2 polls simultaneously. Claims T2 — no conflict, different file." },
-    { title: 'Task Complete', desc: 'Agent completes T1. Status→completed, owner cleared. Agent returns to idle.' },
-    { title: 'Self-Organization', desc: 'No lead agent needed. Polling + timeout = emergent coordination.' },
+    { title: 'Typed Messages', desc: 'Protocols add type and requestId to mailbox messages. Both sides know what kind of exchange they\'re in.' },
+    { title: 'shutdown_request →', desc: "Lead sends shutdown_request with requestId='req_abc'. Teammate receives it." },
+    { title: 'Teammate Decides', desc: "Not a forced kill — it's a polite request. Teammate can accept or reject." },
+    { title: 'shutdown_ack ←', desc: "Same requestId in the response. shutdown_ack confirms clean exit." },
+    { title: 'Plan Approval Mode', desc: 'Teammates in plan_mode submit plans before acting. Same request-response pattern.' },
+    { title: 'plan_submit →', desc: 'Teammate designs a plan and sends plan_submit with requestId.' },
+    { title: 'plan_response ←', desc: 'Lead approves or rejects with feedback. Same requestId links request to response.' },
   ],
   zh: [
-    { title: '自治 Agent', desc: '没有协调员。Agent 使用 idle→poll→claim→work 循环自我分配任务。' },
-    { title: '空闲计时器', desc: 'Agent 统计空闲轮次，超时后切换到 poll 模式。' },
-    { title: '轮询任务板', desc: "Agent 扫描任务文件，找到 T1：owner='' 且 blockedBy=[]。" },
-    { title: '原子认领', desc: 'acquireTask()：将 task_1.json 原子重命名为 task_1.json.claiming。如果重命名失败，说明被其他 Agent 先认领了。' },
-    { title: '工作中', desc: 'Agent 将自己的名字写入 owner 字段，开始执行。' },
-    { title: '独立轮询', desc: 'Agent-2 同时轮询，认领 T2——无冲突，不同文件。' },
-    { title: '任务完成', desc: 'Agent 完成 T1，状态→completed，owner 清空，Agent 返回空闲。' },
-    { title: '自我组织', desc: '无需 Lead Agent，轮询 + 超时 = 涌现式协调。' },
+    { title: '类型化消息', desc: '协议为邮箱消息添加类型和 requestId，双方都知道当前是什么类型的交互。' },
+    { title: 'shutdown_request →', desc: 'Lead 发送含 requestId 的 shutdown_request，队员接收。' },
+    { title: '队员决定', desc: '不是强制关闭——这是礼貌请求，队员可以接受或拒绝。' },
+    { title: 'shutdown_ack ←', desc: '响应中包含相同的 requestId，shutdown_ack 确认干净退出。' },
+    { title: '计划审批模式', desc: '处于 plan_mode 的队员在行动前提交计划，使用相同的请求-响应模式。' },
+    { title: 'plan_submit →', desc: '队员设计计划并发送含 requestId 的 plan_submit。' },
+    { title: 'plan_response ←', desc: 'Lead 附带反馈审批或拒绝，相同的 requestId 关联请求与响应。' },
   ],
 }
 
-const FSM_STATES = [
-  { id: 'idle', label: 'idle', cx: 100, cy: 60, color: '#64748b', activeFill: '#1e293b' },
-  { id: 'poll', label: 'poll', cx: 178, cy: 130, color: '#f59e0b', activeFill: '#292000' },
-  { id: 'claim', label: 'claim', cx: 100, cy: 200, color: '#3b82f6', activeFill: '#001c3d' },
-  { id: 'work', label: 'work', cx: 22, cy: 130, color: '#10b981', activeFill: '#00221a' },
-]
+const LEAD_X = 130
+const MATE_X = 390
+const LIFELINE_TOP = 50
+const LIFELINE_BOT = 300
 
-const FSM_EDGES = [
-  { from: 'idle', to: 'poll', label: 'timeout' },
-  { from: 'poll', to: 'claim', label: 'found task' },
-  { from: 'claim', to: 'work', label: 'renamed ok' },
-  { from: 'work', to: 'idle', label: 'done' },
-  { from: 'poll', to: 'idle', label: 'no tasks' },
-]
-
-type TaskStatus = 'unclaimed' | 'claiming' | 'active' | 'completed'
-
-interface Task {
-  id: string
-  subject: string
-  status: TaskStatus
-  owner: string
-  highlight: boolean
+interface Arrow {
+  y: number
+  fromX: number
+  toX: number
+  label: string
+  color: string
 }
 
-function getActiveFSMState(step: number): string | null {
-  if (step === 1) return 'idle'
-  if (step === 2) return 'poll'
-  if (step === 3) return 'claim'
-  if (step >= 4 && step <= 5) return 'work'
-  if (step === 6) return 'idle'
-  if (step === 7) return 'work'
-  return null
+interface ThinkBubble {
+  x: number
+  y: number
+  text: string
 }
 
-function getTasks(step: number): Task[] {
-  const base: Task[] = [
-    { id: 'T1', subject: 'Fix auth bug', status: 'unclaimed', owner: '—', highlight: false },
-    { id: 'T2', subject: 'Add rate limiter', status: 'unclaimed', owner: '—', highlight: false },
-    { id: 'T3', subject: 'Write tests', status: 'unclaimed', owner: '—', highlight: false },
-    { id: 'T4', subject: 'Update API docs', status: 'unclaimed', owner: '—', highlight: false },
-  ]
-
-  if (step >= 2) base[0].highlight = true
-  if (step === 3) { base[0].status = 'claiming'; base[0].owner = '...' }
-  if (step >= 4) { base[0].status = 'active'; base[0].owner = 'agent-1'; base[0].highlight = false }
-  if (step >= 5) { base[1].status = 'active'; base[1].owner = 'agent-2' }
-  if (step >= 6) { base[0].status = 'completed'; base[0].owner = '—' }
-  if (step >= 7) { base[2].status = 'claiming'; base[2].owner = '...' }
-
-  return base
+interface State {
+  arrows: Arrow[]
+  think: ThinkBubble | null
+  mode: 'shutdown' | 'plan'
 }
 
-const STATUS_COLORS: Record<TaskStatus, string> = {
-  unclaimed: 'text-slate-500',
-  claiming: 'text-amber-400',
-  active: 'text-emerald-400',
-  completed: 'text-slate-600 line-through',
+function getState(step: number): State {
+  const arrows: Arrow[] = []
+  let think: ThinkBubble | null = null
+  const mode: 'shutdown' | 'plan' = step < 4 ? 'shutdown' : 'plan'
+
+  if (step >= 1 && step <= 3) {
+    arrows.push({ y: 110, fromX: LEAD_X, toX: MATE_X, label: 'shutdown_request [req_abc]', color: '#f59e0b' })
+  }
+  if (step === 2) {
+    think = { x: MATE_X, y: 140, text: 'accept or reject?' }
+  }
+  if (step === 3) {
+    arrows.push({ y: 110, fromX: LEAD_X, toX: MATE_X, label: 'shutdown_request [req_abc]', color: '#f59e0b' })
+    arrows.push({ y: 170, fromX: MATE_X, toX: LEAD_X, label: 'shutdown_ack [req_abc]', color: '#34d399' })
+  }
+  if (step >= 5) {
+    arrows.push({ y: 110, fromX: MATE_X, toX: LEAD_X, label: 'plan_submit [req_xyz]', color: '#818cf8' })
+  }
+  if (step >= 6) {
+    arrows.push({ y: 170, fromX: LEAD_X, toX: MATE_X, label: 'plan_response [req_xyz] APPROVED', color: '#34d399' })
+  }
+
+  return { arrows, think, mode }
 }
 
 export default function Lesson14Viz({ locale = 'en' }: { locale?: string }) {
   const steps = STEPS[locale === 'zh' ? 'zh' : 'en']
   const { currentStep, totalSteps, next, prev, reset, isPlaying, toggleAutoPlay } =
-    useSteppedVisualization({ totalSteps: 8, autoPlayInterval: 2200 })
+    useSteppedVisualization({ totalSteps: 7, autoPlayInterval: 2200 })
 
-  const activeFSM = getActiveFSMState(currentStep)
-  const tasks = getTasks(currentStep)
+  const state = getState(currentStep)
+  const isShutdown = state.mode === 'shutdown'
 
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-[#1e293b] bg-[#0f172a] p-4 sm:p-5">
-        <div className="flex gap-4 items-start">
-          {/* Left: FSM diagram */}
-          <div className="shrink-0">
-            <div className="text-[10px] text-slate-600 font-mono mb-1 text-center">agent-1 FSM</div>
-            <svg viewBox="-10 10 220 220" width="130" height="130">
-              {/* Edges */}
-              {FSM_EDGES.map((edge) => {
-                const from = FSM_STATES.find(s => s.id === edge.from)!
-                const to = FSM_STATES.find(s => s.id === edge.to)!
-                const mx = (from.cx + to.cx) / 2
-                const my = (from.cy + to.cy) / 2
-                const dx = to.cx - from.cx
-                const dy = to.cy - from.cy
-                const len = Math.sqrt(dx * dx + dy * dy)
-                const startX = from.cx + (dx / len) * 16
-                const startY = from.cy + (dy / len) * 16
-                const endX = to.cx - (dx / len) * 16
-                const endY = to.cy - (dy / len) * 16
-                return (
-                  <g key={`${edge.from}-${edge.to}`}>
-                    <line x1={startX} y1={startY} x2={endX} y2={endY}
-                      stroke="#334155" strokeWidth="1" markerEnd="url(#fsmArr)" />
-                    <text x={mx} y={my - 3} textAnchor="middle" fill="#475569" fontSize="6.5" fontFamily="var(--font-mono)">
-                      {edge.label}
-                    </text>
-                  </g>
-                )
-              })}
+        {/* Mode tab indicator */}
+        <div className="flex gap-2 mb-3">
+          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${isShutdown ? 'bg-amber-900/40 text-amber-300 border border-amber-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
+            shutdown handshake
+          </div>
+          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${!isShutdown ? 'bg-violet-900/40 text-violet-300 border border-violet-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
+            plan approval
+          </div>
+        </div>
 
-              {/* Nodes */}
-              {FSM_STATES.map((s) => {
-                const isActive = activeFSM === s.id
-                return (
-                  <g key={s.id}>
-                    <motion.circle
-                      cx={s.cx} cy={s.cy} r="16"
-                      fill={isActive ? s.activeFill : '#0f172a'}
-                      stroke={isActive ? s.color : '#334155'}
-                      strokeWidth={isActive ? 2 : 1}
-                      animate={isActive ? { strokeWidth: [1.5, 2.5, 1.5] } : {}}
-                      transition={{ duration: 1, repeat: Infinity }}
-                    />
-                    <text x={s.cx} y={s.cy + 4} textAnchor="middle"
-                      fill={isActive ? s.color : '#475569'}
-                      fontSize="8.5" fontWeight="600" fontFamily="var(--font-mono)">
-                      {s.label}
-                    </text>
-                  </g>
-                )
-              })}
+        <div className="overflow-x-auto">
+          <svg viewBox="0 0 520 320" className="w-full min-w-[340px]" style={{ height: '220px' }}>
+            {/* Lifeline headers */}
+            <rect x={LEAD_X - 44} y="12" width="88" height="28" rx="5"
+              fill="#1e1b4b" stroke="#818cf8" strokeWidth="1.2" />
+            <text x={LEAD_X} y="30" textAnchor="middle" fill="#a5b4fc" fontSize="11" fontWeight="600" fontFamily="sans-serif">Lead</text>
 
-              <defs>
-                <marker id="fsmArr" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
-                  <path d="M0,0 L0,5 L5,2.5 z" fill="#334155" />
-                </marker>
-              </defs>
-            </svg>
+            <rect x={MATE_X - 48} y="12" width="96" height="28" rx="5"
+              fill="#0f2318" stroke="#34d399" strokeWidth="1.2" />
+            <text x={MATE_X} y="30" textAnchor="middle" fill="#6ee7b7" fontSize="11" fontWeight="600" fontFamily="sans-serif">Teammate</text>
 
-            {/* Agent-2 FSM indicator (steps 5+) */}
+            {/* Lifelines */}
+            <line x1={LEAD_X} y1={LIFELINE_TOP} x2={LEAD_X} y2={LIFELINE_BOT}
+              stroke="#334155" strokeWidth="1" strokeDasharray="4 4" />
+            <line x1={MATE_X} y1={LIFELINE_TOP} x2={MATE_X} y2={LIFELINE_BOT}
+              stroke="#334155" strokeWidth="1" strokeDasharray="4 4" />
+
+            {/* Activation boxes */}
+            <rect x={LEAD_X - 5} y={LIFELINE_TOP} width="10" height={LIFELINE_BOT - LIFELINE_TOP}
+              fill="#818cf8" fillOpacity="0.08" rx="2" />
+            <rect x={MATE_X - 5} y={LIFELINE_TOP} width="10" height={LIFELINE_BOT - LIFELINE_TOP}
+              fill="#34d399" fillOpacity="0.08" rx="2" />
+
+            {/* Arrows */}
             <AnimatePresence>
-              {currentStep >= 5 && (
-                <motion.div
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="mt-1"
-                >
-                  <div className="text-[10px] text-slate-600 font-mono mb-0.5 text-center">agent-2 FSM</div>
-                  <svg viewBox="-10 10 220 220" width="130" height="70">
-                    {FSM_EDGES.map((edge) => {
-                      const from = FSM_STATES.find(s => s.id === edge.from)!
-                      const to = FSM_STATES.find(s => s.id === edge.to)!
-                      const dx = to.cx - from.cx
-                      const dy = to.cy - from.cy
-                      const len = Math.sqrt(dx * dx + dy * dy)
-                      return (
-                        <line key={`a2-${edge.from}-${edge.to}`}
-                          x1={from.cx + (dx / len) * 16} y1={from.cy + (dy / len) * 16}
-                          x2={to.cx - (dx / len) * 16} y2={to.cy - (dy / len) * 16}
-                          stroke="#1e293b" strokeWidth="0.8" />
-                      )
-                    })}
-                    {FSM_STATES.map((s) => {
-                      const isActive2 = currentStep >= 5 && s.id === 'work'
-                      return (
-                        <g key={s.id}>
-                          <circle cx={s.cx} cy={s.cy} r="16"
-                            fill="#0f172a" stroke={isActive2 ? s.color : '#1e293b'} strokeWidth={isActive2 ? 1.5 : 0.8} />
-                          <text x={s.cx} y={s.cy + 4} textAnchor="middle"
-                            fill={isActive2 ? s.color : '#334155'} fontSize="8" fontFamily="var(--font-mono)">
-                            {s.label}
-                          </text>
-                        </g>
-                      )
-                    })}
-                  </svg>
-                </motion.div>
+              {state.arrows.map((arr, i) => {
+                const dir = arr.toX > arr.fromX ? 1 : -1
+                const midX = (arr.fromX + arr.toX) / 2
+                return (
+                  <motion.g key={`${i}-${arr.label}`}
+                    initial={{ opacity: 0, x: arr.fromX > arr.toX ? 10 : -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.35 }}>
+                    <line
+                      x1={arr.fromX + dir * 6} y1={arr.y}
+                      x2={arr.toX - dir * 6} y2={arr.y}
+                      stroke={arr.color} strokeWidth="1.5"
+                      markerEnd={`url(#arr-${i})`}
+                    />
+                    <rect x={midX - 82} y={arr.y - 14} width="164" height="14" rx="3"
+                      fill="#0f172a" />
+                    <text x={midX} y={arr.y - 4} textAnchor="middle"
+                      fill={arr.color} fontSize="8.5" fontFamily="var(--font-mono)">
+                      {arr.label}
+                    </text>
+                    <defs>
+                      <marker id={`arr-${i}`} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <path d="M0,0 L0,6 L6,3 z" fill={arr.color} />
+                      </marker>
+                    </defs>
+                  </motion.g>
+                )
+              })}
+            </AnimatePresence>
+
+            {/* Think bubble */}
+            <AnimatePresence>
+              {state.think && (
+                <motion.g initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+                  <rect x={state.think.x - 52} y={state.think.y - 10} width="104" height="22" rx="11"
+                    fill="#1a2234" stroke="#334155" strokeWidth="1" />
+                  <text x={state.think.x} y={state.think.y + 5} textAnchor="middle"
+                    fill="#94a3b8" fontSize="9" fontFamily="var(--font-mono)">
+                    {state.think.text}
+                  </text>
+                  <circle cx={state.think.x - 28} cy={state.think.y + 16} r="3" fill="#1a2234" stroke="#334155" strokeWidth="0.8" />
+                  <circle cx={state.think.x - 22} cy={state.think.y + 22} r="2" fill="#1a2234" stroke="#334155" strokeWidth="0.8" />
+                </motion.g>
               )}
             </AnimatePresence>
-          </div>
-
-          {/* Right: Task board */}
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] text-slate-600 font-mono mb-2">task board</div>
-            <div className="rounded border border-slate-800 overflow-hidden">
-              {/* Header */}
-              <div className="grid grid-cols-[40px_1fr_70px_60px] bg-slate-800/50 px-2 py-1.5 text-[10px] font-mono text-slate-500 gap-1">
-                <span>ID</span>
-                <span>Subject</span>
-                <span>Status</span>
-                <span>Owner</span>
-              </div>
-              {/* Rows */}
-              <AnimatePresence>
-                {tasks.map((task) => (
-                  <motion.div
-                    key={task.id}
-                    layout
-                    className={`grid grid-cols-[40px_1fr_70px_60px] px-2 py-1.5 text-xs font-mono gap-1 border-t border-slate-800/60 transition-colors ${task.highlight ? 'bg-amber-950/20' : ''}`}
-                    animate={task.highlight ? { backgroundColor: ['#0f172a', '#1a1500', '#0f172a'] } : {}}
-                    transition={{ duration: 1.2, repeat: Infinity }}
-                  >
-                    <span className="text-slate-500">{task.id}</span>
-                    <span className="text-slate-300 truncate">{task.subject}</span>
-                    <span className={STATUS_COLORS[task.status]}>
-                      {task.status === 'claiming' ? (
-                        <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.8, repeat: Infinity }}>
-                          claiming…
-                        </motion.span>
-                      ) : task.status}
-                    </span>
-                    <span className={task.owner === '—' ? 'text-slate-700' : 'text-teal-400'}>{task.owner}</span>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          </div>
+          </svg>
         </div>
       </div>
 

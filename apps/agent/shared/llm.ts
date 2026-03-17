@@ -5,10 +5,21 @@
  * chat() makes one API call and returns a typed LLMAction — either a tool call or final text.
  */
 
+import { resolve } from 'node:path'
+import dotenv from 'dotenv'
+// Load .env from repo root or apps/agent (cwd is apps/agent when running agent scripts)
+const rootEnv = resolve(process.cwd(), '../../.env')
+const localEnv = resolve(process.cwd(), '.env')
+dotenv.config({ path: rootEnv })
+dotenv.config({ path: localEnv })
+
 import Anthropic from '@anthropic-ai/sdk'
+
 import type { ToolDef, Message, LLMAction } from './types.js'
 
-const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
+export const client = new Anthropic(
+  process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {},
+)
 
 export const MODEL = process.env.MODEL_ID ?? 'claude-opus-4-5'
 

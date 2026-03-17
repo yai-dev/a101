@@ -16,8 +16,8 @@ const ibmPlexSans = IBM_Plex_Sans({
 
 export const metadata: Metadata = {
   title: {
-    default: 'a101 · Agent Engineering 101',
-    template: '%s · a101',
+    default: 'Agent 101 - Open Source Agent Engineering Course',
+    template: '%s · Agent 101',
   },
   description:
     'Open-source AI Agent engineering course. Systematically learn to design and build Agent systems.',

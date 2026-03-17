@@ -18,6 +18,7 @@ export default function Navbar({ dict, locale }: NavbarProps) {
 
   const navLinks = [
     { href: `/${locale}/curriculum`, label: dict.curriculum },
+    { href: `/${locale}/compare`, label: dict.compare },
     { href: `/${locale}/about`, label: dict.about },
   ]
 

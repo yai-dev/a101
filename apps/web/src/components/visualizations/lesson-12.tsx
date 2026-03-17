@@ -5,213 +5,142 @@ import { StepControls } from '@/components/visualizations/shared/StepControls'
 
 const STEPS = {
   en: [
-    { title: 'The Team', desc: 'Each agent runs in its own Worker thread. File-based mailboxes enable async communication.' },
-    { title: 'Lead Assigns Work', desc: "deliver(from='lead', to='coder', content='Build login module')" },
-    { title: 'Coder Reads Inbox', desc: "drain('coder') reads all lines then clears the file. Message consumed once." },
-    { title: 'Independent Work', desc: "Coder runs its own agent loop. It doesn't share memory with Lead." },
-    { title: 'Coder Reports Back', desc: "deliver(from='coder', to='lead', content='login module complete')" },
-    { title: 'Lead Routes to Reviewer', desc: 'Lead reads result, assigns review task to Reviewer.' },
-    { title: 'File-Based Coordination', desc: 'No shared memory, no locks. All coordination through append-only .jsonl files.' },
+    { title: 'Sequential vs Parallel', desc: 'Same turn, multiple tool_use blocks. Sequential: one after another. Parallel: all at once.' },
+    { title: 'Sequential (for-await)', desc: 'read_file A → wait → read_file B → wait → read_file C. Total time = sum of each.' },
+    { title: 'Parallel (Promise.allSettled)', desc: 'All three read_file calls start together. Total time ≈ max of each.' },
+    { title: 'Partial Failure', desc: 'If read_file B fails, sequential aborts. With allSettled, A and C still return.' },
+    { title: 'Results to LLM', desc: 'Each tool_result (success or error) goes back. LLM decides how to recover.' },
+    { title: 'The Pattern', desc: 'Filter tool_use blocks → map to handlers → Promise.allSettled → map outcomes to tool_result.' },
   ],
   zh: [
-    { title: '团队', desc: '每个 Agent 在自己的 Worker 线程中运行，基于文件的邮箱实现异步通信。' },
-    { title: 'Lead 分配工作', desc: "deliver(from='lead', to='coder', content='构建登录模块')" },
-    { title: 'Coder 读取收件箱', desc: "drain('coder') 读取所有行然后清空文件，消息只被消费一次。" },
-    { title: '独立工作', desc: 'Coder 运行自己的 Agent 循环，不与 Lead 共享内存。' },
-    { title: 'Coder 汇报', desc: "deliver(from='coder', to='lead', content='登录模块完成')" },
-    { title: 'Lead 路由给 Reviewer', desc: 'Lead 读取结果，将审查任务分配给 Reviewer。' },
-    { title: '基于文件的协调', desc: '无共享内存，无锁，所有协调通过仅追加的 .jsonl 文件完成。' },
+    { title: '串行 vs 并行', desc: '同一轮，多个 tool_use 块。串行：一个接一个。并行：同时执行。' },
+    { title: '串行（for-await）', desc: 'read_file A → 等待 → read_file B → 等待 → read_file C。总耗时 = 各工具耗时之和。' },
+    { title: '并行（Promise.allSettled）', desc: '三个 read_file 同时启动。总耗时 ≈ 最慢的那个。' },
+    { title: '部分失败', desc: '若 read_file B 失败，串行会中断。用 allSettled，A 和 C 仍会返回结果。' },
+    { title: '结果返回 LLM', desc: '每个 tool_result（成功或错误）都会返回。LLM 决定如何恢复。' },
+    { title: '模式', desc: '过滤 tool_use 块 → 映射到 handler → Promise.allSettled → 将结果映射为 tool_result。' },
   ],
 }
 
-const AGENTS = {
-  lead: { cx: 260, cy: 70, r: 36, label: 'Lead', color: '#818cf8', fill: '#1e1b4b' },
-  coder: { cx: 110, cy: 220, r: 36, label: 'Coder', color: '#34d399', fill: '#022c22' },
-  reviewer: { cx: 410, cy: 220, r: 36, label: 'Reviewer', color: '#fb923c', fill: '#2c1400' },
+const LANE_Y = { tool1: 72, tool2: 140, tool3: 208 }
+const TL_START = 80
+const TL_END = 520
+
+interface Block {
+  lane: 'tool1' | 'tool2' | 'tool3'
+  x1: number
+  x2: number
+  label: string
+  status: 'running' | 'done' | 'error'
 }
 
-const INBOXES = {
-  lead: { x: 224, y: 112, w: 72, h: 22 },
-  coder: { x: 74, y: 262, w: 72, h: 22 },
-  reviewer: { x: 374, y: 262, w: 72, h: 22 },
-}
+function getState(step: number): { blocks: Block[]; mode: 'sequential' | 'parallel' } {
+  const mode: 'sequential' | 'parallel' = step < 2 ? 'sequential' : 'parallel'
+  const blocks: Block[] = []
 
-interface Msg {
-  id: string
-  from: 'lead' | 'coder' | 'reviewer'
-  to: 'lead' | 'coder' | 'reviewer'
-  text: string
-}
-
-interface State {
-  activeAgents: Array<'lead' | 'coder' | 'reviewer'>
-  inboxMessages: Partial<Record<'lead' | 'coder' | 'reviewer', string>>
-  flyingMsg: Msg | null
-  coderPulse: boolean
-  showFileIcon: boolean
-}
-
-function getState(step: number): State {
-  const state: State = {
-    activeAgents: [],
-    inboxMessages: {},
-    flyingMsg: null,
-    coderPulse: false,
-    showFileIcon: false,
+  if (step === 0) {
+    blocks.push({ lane: 'tool1', x1: TL_START, x2: 180, label: 'read_file A', status: 'running' })
+    blocks.push({ lane: 'tool2', x1: 0, x2: 0, label: 'read_file B', status: 'running' })
+    blocks.push({ lane: 'tool3', x1: 0, x2: 0, label: 'read_file C', status: 'running' })
   }
-
-  if (step >= 0) state.activeAgents = ['lead', 'coder', 'reviewer']
-
   if (step === 1) {
-    state.flyingMsg = { id: 'msg1', from: 'lead', to: 'coder', text: 'Build login module' }
+    blocks.push({ lane: 'tool1', x1: TL_START, x2: 180, label: 'read_file A', status: 'done' })
+    blocks.push({ lane: 'tool2', x1: 200, x2: 360, label: 'read_file B', status: 'running' })
+    blocks.push({ lane: 'tool3', x1: 0, x2: 0, label: 'read_file C', status: 'running' })
   }
   if (step === 2) {
-    state.inboxMessages.coder = 'Build login module'
+    blocks.push({ lane: 'tool1', x1: TL_START, x2: 180, label: 'read_file A', status: 'running' })
+    blocks.push({ lane: 'tool2', x1: TL_START, x2: 180, label: 'read_file B', status: 'running' })
+    blocks.push({ lane: 'tool3', x1: TL_START, x2: 180, label: 'read_file C', status: 'running' })
   }
   if (step === 3) {
-    state.coderPulse = true
+    blocks.push({ lane: 'tool1', x1: TL_START, x2: 180, label: 'read_file A', status: 'done' })
+    blocks.push({ lane: 'tool2', x1: TL_START, x2: 180, label: 'read_file B', status: 'error' })
+    blocks.push({ lane: 'tool3', x1: TL_START, x2: 180, label: 'read_file C', status: 'done' })
   }
-  if (step === 4) {
-    state.flyingMsg = { id: 'msg2', from: 'coder', to: 'lead', text: 'login module complete' }
-  }
-  if (step === 5) {
-    state.inboxMessages.lead = 'login module complete'
-    state.flyingMsg = { id: 'msg3', from: 'lead', to: 'reviewer', text: 'Review login module' }
-  }
-  if (step === 6) {
-    state.showFileIcon = true
-    state.activeAgents = ['lead', 'coder', 'reviewer']
+  if (step >= 4) {
+    blocks.push({ lane: 'tool1', x1: TL_START, x2: 180, label: 'read_file A', status: 'done' })
+    blocks.push({ lane: 'tool2', x1: TL_START, x2: 180, label: 'read_file B', status: 'error' })
+    blocks.push({ lane: 'tool3', x1: TL_START, x2: 180, label: 'read_file C', status: 'done' })
   }
 
-  return state
+  return { blocks, mode }
 }
 
-function getMsgPath(from: keyof typeof AGENTS, to: keyof typeof AGENTS): string {
-  const f = AGENTS[from]
-  const t = AGENTS[to]
-  const ti = INBOXES[to]
-  const mx = (ti.x + ti.w / 2)
-  const my = ti.y
-  return `M${f.cx},${f.cy + f.r} Q${(f.cx + mx) / 2},${f.cy + f.r + 30} ${mx},${my}`
+const LANE_COLORS = {
+  tool1: { stroke: '#818cf8', fill: '#1e1b4b' },
+  tool2: { stroke: '#34d399', fill: '#022c22' },
+  tool3: { stroke: '#fb923c', fill: '#2c1400' },
+}
+
+const STATUS_COLORS = {
+  running: { stroke: '#64748b', fill: '#334155' },
+  done: { stroke: '#22c55e', fill: '#14532d' },
+  error: { stroke: '#ef4444', fill: '#450a0a' },
 }
 
 export default function Lesson12Viz({ locale = 'en' }: { locale?: string }) {
   const steps = STEPS[locale === 'zh' ? 'zh' : 'en']
   const { currentStep, totalSteps, next, prev, reset, isPlaying, toggleAutoPlay } =
-    useSteppedVisualization({ totalSteps: 7, autoPlayInterval: 2200 })
+    useSteppedVisualization({ totalSteps: 6, autoPlayInterval: 2200 })
 
-  const state = getState(currentStep)
+  const { blocks, mode } = getState(currentStep)
 
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-[#1e293b] bg-[#0f172a] p-4 sm:p-5">
+        <div className="flex gap-2 mb-3">
+          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${mode === 'sequential' ? 'bg-amber-900/40 text-amber-300 border border-amber-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
+            sequential (for-await)
+          </div>
+          <div className={`rounded px-2.5 py-1 text-xs font-mono transition-colors ${mode === 'parallel' ? 'bg-emerald-900/40 text-emerald-300 border border-emerald-700/40' : 'bg-slate-800/50 text-slate-600 border border-slate-700/30'}`}>
+            parallel (Promise.allSettled)
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
-          <svg viewBox="0 0 520 320" className="w-full min-w-[340px]" style={{ height: '240px' }}>
-            {/* Edges (faint) */}
-            <line x1={AGENTS.lead.cx} y1={AGENTS.lead.cy + AGENTS.lead.r}
-              x2={AGENTS.coder.cx} y2={AGENTS.coder.cy - AGENTS.coder.r}
-              stroke="#1e293b" strokeWidth="1" strokeDasharray="4 3" />
-            <line x1={AGENTS.lead.cx} y1={AGENTS.lead.cy + AGENTS.lead.r}
-              x2={AGENTS.reviewer.cx} y2={AGENTS.reviewer.cy - AGENTS.reviewer.r}
-              stroke="#1e293b" strokeWidth="1" strokeDasharray="4 3" />
+          <svg viewBox="0 0 560 260" className="w-full min-w-[340px]" style={{ height: '200px' }}>
+            {/* Lane labels */}
+            <text x="12" y={LANE_Y.tool1 + 4} fill="#a5b4fc" fontSize="10" fontFamily="var(--font-mono)">read_file A</text>
+            <text x="12" y={LANE_Y.tool2 + 4} fill="#6ee7b7" fontSize="10" fontFamily="var(--font-mono)">read_file B</text>
+            <text x="12" y={LANE_Y.tool3 + 4} fill="#fdba74" fontSize="10" fontFamily="var(--font-mono)">read_file C</text>
 
-            {/* Agents */}
-            {(Object.entries(AGENTS) as Array<[keyof typeof AGENTS, typeof AGENTS.lead]>).map(([key, ag]) => {
-              const active = state.activeAgents.includes(key)
-              return (
-                <g key={key}>
-                  <motion.circle
-                    cx={ag.cx} cy={ag.cy} r={ag.r}
-                    fill={ag.fill}
-                    stroke={active ? ag.color : '#334155'}
-                    strokeWidth={active ? 1.5 : 1}
-                    animate={state.coderPulse && key === 'coder'
-                      ? { stroke: [ag.color, '#ffffff', ag.color], strokeWidth: [1.5, 2.5, 1.5] }
-                      : {}}
-                    transition={{ duration: 1, repeat: Infinity }}
-                  />
-                  <text x={ag.cx} y={ag.cy + 5} textAnchor="middle"
-                    fill={active ? ag.color : '#475569'} fontSize="11" fontWeight="600" fontFamily="sans-serif">
-                    {ag.label}
-                  </text>
-                  {state.coderPulse && key === 'coder' && (
-                    <>
-                      {[0, 1, 2].map(i => (
-                        <motion.circle key={i}
-                          cx={ag.cx - 12 + i * 12} cy={ag.cy + 16} r="2.5"
-                          fill={ag.color}
-                          animate={{ opacity: [0.2, 1, 0.2], y: [0, -4, 0] }}
-                          transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.25 }}
-                        />
-                      ))}
-                    </>
-                  )}
-                </g>
-              )
-            })}
+            {/* Lane lines */}
+            <line x1={TL_START} y1={LANE_Y.tool1} x2={TL_END} y2={LANE_Y.tool1} stroke="#1e293b" strokeWidth="0.8" strokeDasharray="4 3" />
+            <line x1={TL_START} y1={LANE_Y.tool2} x2={TL_END} y2={LANE_Y.tool2} stroke="#1e293b" strokeWidth="0.8" strokeDasharray="4 3" />
+            <line x1={TL_START} y1={LANE_Y.tool3} x2={TL_END} y2={LANE_Y.tool3} stroke="#1e293b" strokeWidth="0.8" strokeDasharray="4 3" />
 
-            {/* Inbox trays */}
-            {(Object.entries(INBOXES) as Array<[keyof typeof INBOXES, typeof INBOXES.lead]>).map(([key, inbox]) => {
-              const hasMsg = !!state.inboxMessages[key]
-              const agColor = AGENTS[key].color
-              return (
-                <g key={key}>
-                  <rect x={inbox.x} y={inbox.y} width={inbox.w} height={inbox.h} rx="4"
-                    fill={hasMsg ? '#0f2318' : '#0f172a'}
-                    stroke={hasMsg ? agColor : '#334155'}
-                    strokeWidth={hasMsg ? 1.2 : 0.8}
-                  />
-                  <AnimatePresence>
-                    {hasMsg && (
-                      <motion.text
-                        key="msg"
-                        x={inbox.x + inbox.w / 2} y={inbox.y + 14}
-                        textAnchor="middle"
-                        fill={agColor} fontSize="7" fontFamily="var(--font-mono)"
-                        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                      >
-                        {state.inboxMessages[key]}
-                      </motion.text>
-                    )}
-                  </AnimatePresence>
-                  {!hasMsg && (
-                    <text x={inbox.x + inbox.w / 2} y={inbox.y + 14} textAnchor="middle"
-                      fill="#334155" fontSize="7.5" fontFamily="var(--font-mono)">
-                      inbox (empty)
+            {/* Blocks */}
+            <AnimatePresence>
+              {blocks.filter(b => b.x2 > b.x1).map((block, i) => {
+                const laneC = LANE_COLORS[block.lane]
+                const statusC = STATUS_COLORS[block.status]
+                return (
+                  <motion.g key={`${block.lane}-${i}`}
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    <rect
+                      x={block.x1} y={LANE_Y[block.lane] - 14}
+                      width={block.x2 - block.x1} height="24" rx="4"
+                      fill={statusC.fill}
+                      stroke={statusC.stroke}
+                      strokeWidth="1.2"
+                    />
+                    <text x={block.x1 + (block.x2 - block.x1) / 2} y={LANE_Y[block.lane] + 2}
+                      textAnchor="middle" fill={statusC.stroke} fontSize="9" fontFamily="var(--font-mono)">
+                      {block.status === 'error' ? 'Error' : block.status === 'done' ? '✓' : '…'}
                     </text>
-                  )}
-                </g>
-              )
-            })}
-
-            {/* Flying message */}
-            <AnimatePresence>
-              {state.flyingMsg && (
-                <motion.g key={state.flyingMsg.id}>
-                  <motion.circle
-                    r="6" fill="#0d9488" stroke="#2dd4bf" strokeWidth="1"
-                    initial={{ offsetDistance: '0%' }}
-                    animate={{ offsetDistance: '100%' }}
-                    transition={{ duration: 0.8, ease: 'easeInOut' }}
-                    style={{
-                      offsetPath: `path("${getMsgPath(state.flyingMsg.from, state.flyingMsg.to)}")`,
-                    }}
-                  />
-                </motion.g>
-              )}
+                  </motion.g>
+                )
+              })}
             </AnimatePresence>
 
-            {/* File icon for step 6 */}
-            <AnimatePresence>
-              {state.showFileIcon && (
-                <motion.g initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                  <rect x="220" y="145" width="80" height="28" rx="4"
-                    fill="#0f1a30" stroke="#334155" strokeWidth="1" />
-                  <text x="228" y="157" fill="#818cf8" fontSize="8" fontFamily="var(--font-mono)">📄 mailbox</text>
-                  <text x="228" y="167" fill="#475569" fontSize="7.5" fontFamily="var(--font-mono)">.jsonl (append-only)</text>
-                </motion.g>
-              )}
-            </AnimatePresence>
+            {/* Time axis */}
+            <text x={TL_START} y="248" fill="#475569" fontSize="8" fontFamily="var(--font-mono)">t</text>
+            <text x={TL_END - 20} y="248" fill="#475569" fontSize="8" fontFamily="var(--font-mono)">t+Δt</text>
           </svg>
         </div>
       </div>

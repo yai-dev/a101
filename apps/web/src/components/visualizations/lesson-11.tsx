@@ -5,22 +5,22 @@ import { StepControls } from '@/components/visualizations/shared/StepControls'
 
 const STEPS = {
   en: [
-    { title: 'Three Lanes', desc: 'Main agent loop plus daemon worker threads for background tasks.' },
+    { title: 'Three Lanes', desc: 'Main agent loop plus spawned subprocesses for background tasks.' },
     { title: 'Main Thread Working', desc: 'Main loop processes user requests normally.' },
-    { title: 'Spawn Background Job', desc: 'background_run() starts a Worker thread and returns a job ID immediately. Main loop continues.' },
+    { title: 'Spawn Background Job', desc: 'background_run() spawns a subprocess and returns a job ID immediately. Main loop continues.' },
     { title: 'Two Jobs Running', desc: 'Multiple background jobs run concurrently. Main loop is not blocked.' },
-    { title: 'Job 1 Completes', desc: 'Worker thread posts result to notification queue.' },
+    { title: 'Job 1 Completes', desc: 'Subprocess writes result to temp file; queue picks it up.' },
     { title: 'Queue Fills', desc: 'Results accumulate in the queue, invisible to the model during this turn.' },
-    { title: 'flush() Before LLM Call', desc: 'Just before the next API call, all queued results are injected as tool_results into messages[].' },
+    { title: 'flush() Before LLM Call', desc: 'Just before the next API call, all queued results are injected as user messages into messages[].' },
   ],
   zh: [
-    { title: '三条泳道', desc: '主 Agent 循环加上后台任务的守护 Worker 线程。' },
+    { title: '三条泳道', desc: '主 Agent 循环加上后台任务的子进程。' },
     { title: '主线程工作中', desc: '主循环正常处理用户请求。' },
-    { title: '启动后台任务', desc: 'background_run() 启动 Worker 线程并立即返回任务 ID，主循环继续。' },
+    { title: '启动后台任务', desc: 'background_run() 生成子进程并立即返回任务 ID，主循环继续。' },
     { title: '两个任务并行', desc: '多个后台任务并发运行，主循环不被阻塞。' },
-    { title: '任务 1 完成', desc: 'Worker 线程将结果发布到通知队列。' },
+    { title: '任务 1 完成', desc: '子进程将结果写入临时文件，队列自动拾取。' },
     { title: '队列填充', desc: '结果在队列中积累，在本轮中对模型不可见。' },
-    { title: '调用 LLM 前执行 flush()', desc: '在下次 API 调用前，所有排队结果作为 tool_result 注入 messages[]。' },
+    { title: '调用 LLM 前执行 flush()', desc: '在下次 API 调用前，所有排队结果作为 user 消息注入 messages[]。' },
   ],
 }
 
@@ -186,7 +186,7 @@ export default function Lesson11Viz({ locale = 'en' }: { locale?: string }) {
                     transition={{ duration: 1.2, repeat: Infinity }}
                   />
                   <text x="200" y="265" fill="#2dd4bf" fontSize="8" fontFamily="var(--font-mono)">
-                    flush() → injecting tool_results into messages[]
+                    flush() → injecting results as user messages into messages[]
                   </text>
                   <motion.path
                     d="M320 242 L320 78"

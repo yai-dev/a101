@@ -6,94 +6,65 @@
  *      its own inbox each turn.
  */
 
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
+
 import Anthropic from '@anthropic-ai/sdk'
-import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises'
-import { resolve, dirname, join } from 'node:path'
-import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { execa } from 'execa'
-import { existsSync } from 'node:fs'
 
-// ── Message types ─────────────────────────────────────────────────────────────
+import { client, MODEL } from '../shared/llm.js'
+import { bashTool, readFileTool, BASE_TOOLS } from '../shared/tools.js'
+import type { ToolDef } from '../shared/types.js'
+import { createAgenda, createTodoTool } from '../shared/agenda.js'
+import { taskTool } from '../shared/sub-agent.js'
+import { SkillRegistry, createLoadSkillTool } from '../shared/skills.js'
+import { TaskStore, type TaskStatus, createTaskStoreTools } from '../shared/task-store.js'
+import { microCompact, roughTokens, autoCompact, THRESHOLD, createCompactTool } from '../shared/compaction.js'
+import { handleJobSubprocess, JobQueue, createBackgroundTools } from '../shared/job-queue.js'
+import { Mailbox } from '../shared/mailbox.js'
 
-interface AgentMsg {
-  from: string
-  to: string
-  type: string
-  content: string
-  ts: number
-}
+const WORKDIR = process.cwd()
+const AGENT_DIR = dirname(fileURLToPath(import.meta.url))
+const TSX_BIN = join(AGENT_DIR, '..', 'node_modules', '.bin', 'tsx')
 
-// ── Mailbox ───────────────────────────────────────────────────────────────────
+// ── Spawned subprocess: background job ────────────────────────────────────────
 
-// Each agent has a JSONL inbox: .team/inbox/{name}.jsonl
-// Write = append one JSON line. Read = read all lines then clear the file (drain).
-class Mailbox {
-  constructor(private inboxDir: string) {}
+await handleJobSubprocess()
 
-  private inboxPath(name: string): string {
-    return join(this.inboxDir, `${name}.jsonl`)
-  }
+// ── Spawned subprocess: teammate agent ────────────────────────────────────────
 
-  async deliver(from: string, to: string, content: string, type = 'message'): Promise<string> {
-    const msg: AgentMsg = { from, to, type, content, ts: Date.now() }
-    await mkdir(this.inboxDir, { recursive: true })
-    await appendFile(this.inboxPath(to), JSON.stringify(msg) + '\n')
-    return `Message delivered to ${to}`
-  }
+if (process.env.__TEAMMATE_NAME) {
+  const name = process.env.__TEAMMATE_NAME
+  const role = process.env.__TEAMMATE_ROLE ?? 'assistant'
+  const prompt = process.env.__TEAMMATE_PROMPT ?? role
+  const inboxDir = process.env.__TEAMMATE_INBOX!
 
-  async drain(name: string): Promise<AgentMsg[]> {
-    const path = this.inboxPath(name)
-    if (!existsSync(path)) return []
-    try {
-      const raw = await readFile(path, 'utf-8')
-      await writeFile(path, '')  // clear after reading
-      return raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as AgentMsg)
-    } catch { return [] }
-  }
-}
-
-// ── Worker thread entry ───────────────────────────────────────────────────────
-
-if (!isMainThread) {
-  const { name, role, prompt, inboxDir, workdir } = workerData as {
-    name: string; role: string; prompt: string; inboxDir: string; workdir: string
-  }
-
-  const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
-  const MODEL = process.env.MODEL_ID ?? 'claude-opus-4-5'
   const mailbox = new Mailbox(inboxDir)
 
-  async function runBash(command: string): Promise<string> {
-    try {
-      const { stdout, stderr } = await execa(command, { shell: true, cwd: workdir, timeout: 120_000 })
-      return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
-    } catch (e) { return `Error: ${(e as Error).message}` }
+  const sendMessageTool: ToolDef = {
+    name: 'send_message',
+    description: 'Send a message to another agent.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string' },
+        content: { type: 'string' },
+      },
+      required: ['to', 'content'],
+    },
+    run: ({ to, content }) => mailbox.deliver(name, to as string, content as string),
   }
 
-  async function runRead(path: string, limit?: number): Promise<string> {
-    try {
-      const abs = resolve(workdir, path)
-      const lines = (await readFile(abs, 'utf-8')).split('\n')
-      const truncated = limit && limit < lines.length
-        ? [...lines.slice(0, limit), `... (${lines.length - limit} more lines)`]
-        : lines
-      return truncated.join('\n').slice(0, 50_000)
-    } catch (e) { return `Error: ${(e as Error).message}` }
+  const readInboxTool: ToolDef = {
+    name: 'read_inbox',
+    description: 'Read and clear your inbox.',
+    input_schema: { type: 'object', properties: {} },
+    run: () => mailbox.drain(name).then(msgs => msgs.length ? JSON.stringify(msgs, null, 2) : '(empty inbox)'),
   }
 
-  const TEAMMATE_HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<string>> = {
-    bash:          ({ command })        => runBash(command as string),
-    read_file:     ({ path, limit })    => runRead(path as string, limit as number | undefined),
-    send_message:  ({ to, content })    => mailbox.deliver(name, to as string, content as string),
-    read_inbox:    ()                   => mailbox.drain(name).then(msgs => msgs.length ? JSON.stringify(msgs, null, 2) : '(empty inbox)'),
-  }
-
-  const TEAMMATE_TOOLS: Anthropic.Tool[] = [
-    { name: 'bash', description: 'Run a shell command.', input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
-    { name: 'read_file', description: 'Read a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, limit: { type: 'integer' } }, required: ['path'] } },
-    { name: 'send_message', description: 'Send a message to another agent.', input_schema: { type: 'object', properties: { to: { type: 'string' }, content: { type: 'string' } }, required: ['to', 'content'] } },
-    { name: 'read_inbox', description: 'Read and clear your inbox.', input_schema: { type: 'object', properties: {} } },
-  ]
+  const TEAMMATE_TOOLS: ToolDef[] = [bashTool, readFileTool, sendMessageTool, readInboxTool]
+  const TEAMMATE_API_TOOLS = TEAMMATE_TOOLS.map(({ run: _, ...schema }) => schema)
 
   const SYSTEM = `You are '${name}', a ${role} agent. ${prompt}
 Check your inbox regularly with read_inbox. Reply with send_message when needed.`
@@ -106,17 +77,16 @@ Check your inbox regularly with read_inbox. Reply with send_message when needed.
       messages.push({ role: 'user', content: `Message from ${msg.from}: ${msg.content}` })
     }
 
-    const response = await client.messages.create({ model: MODEL, system: SYSTEM, messages, tools: TEAMMATE_TOOLS, max_tokens: 8000 })
+    const response = await client.messages.create({ model: MODEL, system: SYSTEM, messages, tools: TEAMMATE_API_TOOLS, max_tokens: 8000 })
     messages.push({ role: 'assistant', content: response.content })
-
     if (response.stop_reason !== 'tool_use') break
 
     const results: Anthropic.ToolResultBlockParam[] = []
     for (const block of response.content) {
       if (block.type === 'tool_use') {
-        const handler = TEAMMATE_HANDLERS[block.name]
-        const output = handler
-          ? await handler(block.input as Record<string, unknown>)
+        const tool = TEAMMATE_TOOLS.find(t => t.name === block.name)
+        const output = tool
+          ? await tool.run(block.input as Record<string, unknown>)
           : `Unknown tool: ${block.name}`
         results.push({ type: 'tool_result', tool_use_id: block.id, content: output })
       }
@@ -124,103 +94,112 @@ Check your inbox regularly with read_inbox. Reply with send_message when needed.
     messages.push({ role: 'user', content: results })
   }
 
-  parentPort!.postMessage({ type: 'done', name })
+  process.stdout.write(`\x1b[36m[${name}]\x1b[0m done\n`)
+  process.exit(0)
 }
 
-// ── Main thread ───────────────────────────────────────────────────────────────
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
 
-if (isMainThread) {
-  const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
-  const MODEL = process.env.MODEL_ID ?? 'claude-opus-4-5'
-  const WORKDIR = process.cwd()
+async function bootstrap() {
   const INBOX_DIR = join(WORKDIR, '.team', 'inbox')
   const TEAM_CONFIG = join(WORKDIR, '.team', 'config.json')
 
+  const agenda = createAgenda()
+
+  const registry = new SkillRegistry()
+  await registry.scan(join(AGENT_DIR, '..', 'skills'))
+
+  const store = new TaskStore(join(WORKDIR, '.tasks'))
+  const jobs = new JobQueue(WORKDIR, TSX_BIN, import.meta.url)
   const mailbox = new Mailbox(INBOX_DIR)
 
-  // ── Crew ──────────────────────────────────────────────────────────────────
+  // ── Crew (new in 5.1) ────────────────────────────────────────────────────
 
   class Crew {
     async hire(name: string, role: string, prompt: string): Promise<string> {
-      await mkdir(dirname(TEAM_CONFIG), { recursive: true })
+      await mkdir(INBOX_DIR, { recursive: true })
       let config: Record<string, { role: string; status: string }> = {}
       try { config = JSON.parse(await readFile(TEAM_CONFIG, 'utf-8')) } catch { /* first time */ }
       config[name] = { role, status: 'active' }
       await writeFile(TEAM_CONFIG, JSON.stringify(config, null, 2))
 
-      const worker = new Worker(new URL(import.meta.url), {
-        workerData: { name, role, prompt, inboxDir: INBOX_DIR, workdir: WORKDIR },
+      const child = spawn(TSX_BIN, [fileURLToPath(import.meta.url)], {
+        env: {
+          ...process.env,
+          __TEAMMATE_NAME: name,
+          __TEAMMATE_ROLE: role,
+          __TEAMMATE_PROMPT: prompt,
+          __TEAMMATE_INBOX: INBOX_DIR,
+        },
+        stdio: 'ignore',
       })
-      worker.on('message', msg => {
-        process.stdout.write(`\x1b[36m[crew]\x1b[0m ${name} finished\n`)
-      })
-      return `Hired ${name} (${role}). Worker started.`
+      child.on('exit', () => process.stdout.write(`\x1b[36m[crew]\x1b[0m ${name} finished\n`))
+
+      return `Hired ${name} (${role}). Subprocess started.`
     }
 
     async list(): Promise<string> {
       try {
         const config = JSON.parse(await readFile(TEAM_CONFIG, 'utf-8')) as Record<string, { role: string; status: string }>
         return Object.entries(config).map(([n, t]) => `${n}: ${t.role} (${t.status})`).join('\n') || 'No teammates.'
-      } catch { return 'No team configured.' }
+      } catch {
+        return 'No team configured.'
+      }
     }
   }
 
   const crew = new Crew()
 
-  // ── Lead tools ────────────────────────────────────────────────────────────
+  // ── Tools ───────────────────────────────────────────────────────────────────
 
-  function safePath(p: string): string {
-    const abs = resolve(WORKDIR, p)
-    if (!abs.startsWith(WORKDIR)) throw new Error(`Path escapes workspace: ${p}`)
-    return abs
+  const hireTeammateTool: ToolDef = {
+    name: 'hire_teammate',
+    description: 'Hire a new teammate agent that runs in a Worker thread.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        role: { type: 'string' },
+        prompt: { type: 'string' },
+      },
+      required: ['name', 'role', 'prompt'],
+    },
+    run: ({ name, role, prompt }) => crew.hire(name as string, role as string, prompt as string),
   }
 
-  async function runBash(command: string): Promise<string> {
-    try {
-      const { stdout, stderr } = await execa(command, { shell: true, cwd: WORKDIR, timeout: 120_000 })
-      return ((stdout + stderr).trim() || '(no output)').slice(0, 50_000)
-    } catch (e) { return `Error: ${(e as Error).message}` }
+  const listTeammatesTool: ToolDef = {
+    name: 'list_teammates',
+    description: 'List all teammates and their status.',
+    input_schema: { type: 'object', properties: {} },
+    run: () => crew.list(),
   }
 
-  async function runRead(path: string, limit?: number): Promise<string> {
-    try {
-      const lines = (await readFile(safePath(path), 'utf-8')).split('\n')
-      const truncated = limit && limit < lines.length
-        ? [...lines.slice(0, limit), `... (${lines.length - limit} more lines)`]
-        : lines
-      return truncated.join('\n').slice(0, 50_000)
-    } catch (e) { return `Error: ${(e as Error).message}` }
+  const sendMessageTool: ToolDef = {
+    name: 'send_message',
+    description: 'Send a message to a teammate.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string' },
+        content: { type: 'string' },
+      },
+      required: ['to', 'content'],
+    },
+    run: ({ to, content }) => mailbox.deliver('lead', to as string, content as string),
   }
 
-  async function runWrite(path: string, content: string): Promise<string> {
-    try {
-      const abs = safePath(path)
-      await mkdir(dirname(abs), { recursive: true })
-      await writeFile(abs, content)
-      return `Wrote ${content.length} bytes to ${path}`
-    } catch (e) { return `Error: ${(e as Error).message}` }
+  const readInboxTool: ToolDef = {
+    name: 'read_inbox',
+    description: 'Read and clear your inbox.',
+    input_schema: { type: 'object', properties: {} },
+    run: () => mailbox.drain('lead').then(msgs => msgs.length ? JSON.stringify(msgs, null, 2) : '(empty inbox)'),
   }
 
-  async function runEdit(path: string, oldText: string, newText: string): Promise<string> {
-    try {
-      const abs = safePath(path)
-      const src = await readFile(abs, 'utf-8')
-      if (!src.includes(oldText)) return `Error: text not found in ${path}`
-      await writeFile(abs, src.replace(oldText, newText))
-      return `Edited ${path}`
-    } catch (e) { return `Error: ${(e as Error).message}` }
-  }
-
-  const HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<string>> = {
-    bash:              ({ command })                  => runBash(command as string),
-    read_file:         ({ path, limit })              => runRead(path as string, limit as number | undefined),
-    write_file:        ({ path, content })            => runWrite(path as string, content as string),
-    edit_file:         ({ path, old_text, new_text }) => runEdit(path as string, old_text as string, new_text as string),
-    hire_teammate:     ({ name, role, prompt })       => crew.hire(name as string, role as string, prompt as string),
-    list_teammates:    ()                             => crew.list(),
-    send_message:      ({ to, content })              => mailbox.deliver('lead', to as string, content as string),
-    read_inbox:        ()                             => mailbox.drain('lead').then(msgs => msgs.length ? JSON.stringify(msgs, null, 2) : '(empty inbox)'),
-    broadcast:         async ({ content }) => {
+  const broadcastTool: ToolDef = {
+    name: 'broadcast',
+    description: 'Send a message to all teammates.',
+    input_schema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] },
+    run: async ({ content }) => {
       try {
         const config = JSON.parse(await readFile(TEAM_CONFIG, 'utf-8')) as Record<string, unknown>
         for (const name of Object.keys(config)) {
@@ -231,25 +210,47 @@ if (isMainThread) {
     },
   }
 
-  const TOOLS: Anthropic.Tool[] = [
-    { name: 'bash', description: 'Run a shell command.', input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
-    { name: 'read_file', description: 'Read a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, limit: { type: 'integer' } }, required: ['path'] } },
-    { name: 'write_file', description: 'Write a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-    { name: 'edit_file', description: 'Replace exact text in a file.', input_schema: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['path', 'old_text', 'new_text'] } },
-    { name: 'hire_teammate', description: 'Hire a new teammate agent.', input_schema: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string' }, prompt: { type: 'string' } }, required: ['name', 'role', 'prompt'] } },
-    { name: 'list_teammates', description: 'List all teammates and their status.', input_schema: { type: 'object', properties: {} } },
-    { name: 'send_message', description: 'Send a message to a teammate.', input_schema: { type: 'object', properties: { to: { type: 'string' }, content: { type: 'string' } }, required: ['to', 'content'] } },
-    { name: 'read_inbox', description: 'Read and clear your inbox.', input_schema: { type: 'object', properties: {} } },
-    { name: 'broadcast', description: 'Send a message to all teammates.', input_schema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] } },
+  const TOOLS: ToolDef[] = [
+    ...BASE_TOOLS,
+    createTodoTool(agenda),
+    taskTool,
+    createLoadSkillTool(registry),
+    ...createTaskStoreTools(store),
+    createCompactTool(),
+    ...createBackgroundTools(jobs),
+    hireTeammateTool, listTeammatesTool, sendMessageTool, readInboxTool, broadcastTool,
   ]
+  const API_TOOLS = TOOLS.map(({ run: _, ...schema }) => schema)
 
   const SYSTEM = `You are the lead agent at ${WORKDIR}. You coordinate a team of specialist agents.
 Use hire_teammate to bring in specialists, send_message to communicate, read_inbox to check replies.
-Check your inbox at the start of each turn.`
+Use task_create / task_list / task_update to manage project tasks.
+Use background_run for long-running commands. Use compact if context is very long.
+Check your inbox at the start of each turn.
+
+Available skills:
+${registry.describe()}`
+
+  // ── Agent Loop ──────────────────────────────────────────────────────────────
 
   async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
+    let staleTurns = 0
+
     while (true) {
-      // Drain lead's inbox and inject any pending messages
+      microCompact(messages)
+      if (roughTokens(messages) > THRESHOLD) {
+        const compressed = await autoCompact(messages)
+        messages.splice(0, messages.length, ...compressed)
+      }
+
+      const ready = jobs.flush()
+      if (ready.length) {
+        const summary = ready.map(r => `[job:${r.jobId}] ${r.status}: ${r.result.slice(0, 500)}`).join('\n')
+        process.stdout.write(`\x1b[36m[background results]\x1b[0m\n${summary}\n`)
+        messages.push({ role: 'user', content: `<background-results>\n${summary}\n</background-results>` })
+        messages.push({ role: 'assistant', content: 'Noted background results.' })
+      }
+
       const inbox = await mailbox.drain('lead')
       for (const msg of inbox) {
         process.stdout.write(`\x1b[36m[inbox]\x1b[0m from ${msg.from}: ${msg.content.slice(0, 100)}\n`)
@@ -257,24 +258,50 @@ Check your inbox at the start of each turn.`
         messages.push({ role: 'assistant', content: 'Acknowledged.' })
       }
 
-      const response = await client.messages.create({ model: MODEL, system: SYSTEM, messages, tools: TOOLS, max_tokens: 8000 })
+      const response = await client.messages.create({ model: MODEL, system: SYSTEM, messages, tools: API_TOOLS, max_tokens: 8000 })
       messages.push({ role: 'assistant', content: response.content })
       if (response.stop_reason !== 'tool_use') return
 
-      const results: Anthropic.ToolResultBlockParam[] = []
-      for (const block of response.content) {
-        if (block.type === 'tool_use') {
-          const handler = HANDLERS[block.name]
-          const output = handler
-            ? await handler(block.input as Record<string, unknown>)
-            : `Unknown tool: ${block.name}`
+      const toolBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+      let usedAgenda = false
+      let triggerCompact = false
+
+      const settled = await Promise.allSettled(
+        toolBlocks.map(block => {
+          const tool = TOOLS.find(t => t.name === block.name)
+          return tool ? tool.run(block.input as Record<string, unknown>) : Promise.resolve(`Unknown tool: ${block.name}`)
+        })
+      )
+
+      const results: Anthropic.ToolResultBlockParam[] = settled.map((outcome, i) => {
+        const block = toolBlocks[i]
+        if (block.name === 'compact') triggerCompact = true
+        const output = outcome.status === 'fulfilled' ? outcome.value : `Error: ${(outcome.reason as Error).message}`
+        if (block.name === 'todo') {
+          process.stdout.write(`\x1b[36m[agenda]\x1b[0m\n${output}\n`)
+          usedAgenda = true
+        } else {
           process.stdout.write(`\x1b[33m[${block.name}]\x1b[0m ${output.slice(0, 200)}\n`)
-          results.push({ type: 'tool_result', tool_use_id: block.id, content: output })
         }
+        return { type: 'tool_result' as const, tool_use_id: block.id, content: output }
+      })
+
+      staleTurns = usedAgenda ? 0 : staleTurns + 1
+      if (staleTurns >= 3 && results.length > 0) {
+        const last = results[results.length - 1]
+        last.content = (last.content as string) + '\n\n<reminder>Update your todos.</reminder>'
+        staleTurns = 0
       }
       messages.push({ role: 'user', content: results })
+
+      if (triggerCompact) {
+        const compressed = await autoCompact(messages)
+        messages.splice(0, messages.length, ...compressed)
+      }
     }
   }
+
+  // ── stdin loop ──────────────────────────────────────────────────────────────
 
   const history: Anthropic.MessageParam[] = []
   process.stdout.write('5.1 >> ')
@@ -291,3 +318,5 @@ Check your inbox at the start of each turn.`
   }
   process.exit(0)
 }
+
+bootstrap()
