@@ -5,7 +5,7 @@ export const zh: LessonLocale = {
   subtitle: '执行长任务而不触及上下文上限',
   keyInsight: '上下文必然会填满——三层压缩使无限期会话成为可能',
   description: '三层管道：静默截断旧输出、超限时 LLM 摘要压缩、以及给 Agent 的手动触发工具。',
-  problem: '每次工具调用都向历史记录添加消息。经过数百次调用后，上下文窗口填满，模型要么报错，要么开始忽略早期上下文。仅仅读取一个 1000 行的文件就会消耗约 4000 个 Token。没有压缩策略就无法运行长任务。',
+  problem: '上下文窗口有固定上限。每次工具调用、文件读取、助手回复都在增加 token。单是 1000 行文件就约 4000 token。窗口填满后，模型报错或悄然丢弃早期上下文。长时运行的 Agent 必然触及天花板——怎么办？',
   sections: [
     {
       title: '三层结构',
@@ -14,9 +14,11 @@ export const zh: LessonLocale = {
         '第二层 — autoCompact：当估计的 Token 数超过阈值时，请求 LLM 进行摘要，用两条消息（摘要 + 确认）替换整个历史。事先将完整转录保存到 .transcripts/。',
         '第三层 — compact 工具：当 Agent 感觉上下文变大时，可以自己触发压缩。',
       ],
+      body: '为什么是三层而不是一层？每层应对不同的压力：microCompact 处理持续累积，无需 LLM 调用；autoCompact 处理硬性溢出；compact 工具让 Agent 在感知到上下文膨胀时主动出手，不必等到阈值。',
     },
     {
       title: 'autoCompact 的安全流程',
+      body: '顺序至关重要：先保存（确保不丢数据），再摘要，最后替换。绝不能在保存前替换——摘要中途崩溃会丢失整段历史。',
       code: {
         lang: 'typescript',
         snippet: `// 1. 将完整转录保存到磁盘
@@ -37,15 +39,6 @@ messages.splice(0, messages.length,
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 工具系统（基准）',
-    rows: [
-      { component: '工具数量', before: '4', after: '11（含全部前课工具 + compact）' },
-      { component: '上下文管理', before: '无', after: '三层压缩' },
-      { component: 'microCompact', before: '无', after: '旧结果 → 占位符' },
-      { component: 'autoCompact', before: '无', after: 'Token 阈值触发 + 转录保存' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 9',
     prompts: [
@@ -57,7 +50,7 @@ messages.splice(0, messages.length,
   implementationSteps: [
     {
       title: '微压缩：每轮静默裁剪',
-      body: '旧工具结果通常不如近期的重要。将最新几条之外的内容替换为简短占位符，保持消息数量稳定，而无需删除任何消息——API 始终看到有效的对话结构。',
+      body: '设计取舍：保留每条消息（API 仍看到合法的轮次结构），但截断旧工具结果的内容。近期结果保留完整，更早的变为占位符。不调用 LLM、不写磁盘——纯原地替换。模型仍知道「发生过什么」，只是看不到完整输出。',
       code: {
         lang: 'typescript',
         snippet: `const KEEP_RECENT = 3  // always preserve the last 3 tool results in full
@@ -91,7 +84,7 @@ function microCompact(messages: Anthropic.MessageParam[]): void {
     },
     {
       title: '自动压缩：全量上下文替换',
-      body: '当估算 token 数超过阈值时，自动压缩将完整记录保存到磁盘，请求模型总结发生了什么，然后用两条消息替换整个历史：摘要和确认。',
+      body: '当 microCompact 不足以应对——token 数突破硬阈值——我们替换整段历史。取舍：失去原始细节，换来干净起点。先保存到 .transcripts/ 确保完整记录永不丢失。摘要成为模型眼中的早前上下文。',
       code: {
         lang: 'typescript',
         snippet: `const THRESHOLD = 50_000
@@ -124,7 +117,7 @@ async function autoCompact(messages: Anthropic.MessageParam[]): Promise<Anthropi
     },
     {
       title: 'Agent 主动触发压缩',
-      body: '有时 Agent 比阈值更清楚上下文何时变得拥挤。compact 工具让它能按自己的判断触发 autoCompact，而不必等待自动触发器。',
+      body: '为何让 Agent 触发压缩？阈值只是启发式——模型可能在触及阈值前就感知到膨胀，或在某个逻辑阶段后主动压缩（如「分析完成，接下来规划」）。给它 compact 工具，就是把控制权交给推理发生的地方。',
       code: {
         lang: 'typescript',
         snippet: `{ name: 'compact', description: 'Compact the conversation history to free up context space. Use when context is getting large.', input_schema: { type: 'object', properties: {} } },
@@ -138,7 +131,7 @@ if (triggerCompact) {
     },
     {
       title: '三层顺序执行',
-      body: '每层在循环的不同时机运行：microCompact 每次迭代触发，token 检查在每次 LLM 调用前触发，手动 compact 仅在 Agent 明确请求时触发。三者共同应对不同程度的上下文压力。',
+      body: '各层在不同时刻运行是有意为之：microCompact 每轮执行（廉价、常驻），autoCompact 在每次 LLM 调用前、超阈值时执行（昂贵、偶发），compact 工具仅在 Agent 主动请求时执行（由 Agent 驱动）。三者覆盖持续滴漏、突然溢出和主动清理。',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {

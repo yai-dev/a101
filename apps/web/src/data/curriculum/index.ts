@@ -1,4 +1,4 @@
-export type { Difficulty, ContentSection, WhatChangedRow, LessonLocale, Lesson, Chapter } from './types'
+export type { Difficulty, ContentSection, LessonLocale, Lesson, Chapter } from './types'
 
 import { chapter0 } from './chapter-0'
 import { chapter1 } from './chapter-1'

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { allLessons } from './index'
 import type { Locale } from '@/i18n'
-import type { WhatChangedRow } from './types'
 
 export interface LessonSource {
   slug: string
@@ -12,10 +11,6 @@ export interface LessonSource {
   source: string
   tools: string[]
   concepts: string[]
-  whatChanged?: {
-    en: { from: string; rows: WhatChangedRow[] }
-    zh: { from: string; rows: WhatChangedRow[] }
-  }
 }
 
 const REPO_ROOT = resolve(process.cwd(), '../../')
@@ -56,12 +51,12 @@ export const lessonSources: LessonSource[] = allLessons
       source,
       tools: extractToolNames(source),
       concepts: extractConcepts(source),
-      whatChanged:
-        l.en.whatChanged && l.zh.whatChanged
-          ? { en: l.en.whatChanged, zh: l.zh.whatChanged }
-          : undefined,
     }
   })
+
+export function getLessonSource(slug: string): LessonSource | undefined {
+  return lessonSources.find(s => s.slug === slug)
+}
 
 export function getLessonTitle(slug: string, locale: Locale): string {
   const src = lessonSources.find(s => s.slug === slug)

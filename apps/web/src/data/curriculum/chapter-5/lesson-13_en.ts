@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Agent Team System',
   subtitle: 'Multiple agents, one shared filesystem',
-  keyInsight: 'When one agent can\'t finish, delegate to persistent teammates via async mailboxes',
-  description: 'Named agents run in spawned subprocesses and communicate through JSONL inbox files. Each agent has its own conversation history; only the filesystem is shared.',
-  problem: 'One agent can only do one thing at a time. For large projects with parallel workstreams, you need multiple agents working simultaneously. But agents can\'t share memory — how do they coordinate?',
+  keyInsight: 'The filesystem is the message bus — no broker, no shared memory. Agents coordinate by appending to each other\'s inbox files.',
+  description: 'A multi-agent system where each agent runs in its own process. Communication is file-based: JSONL inboxes, append-on-send, drain-on-read. The architecture scales because nothing is in-memory shared.',
+  problem: 'Agents must coordinate to divide work, yet they run in separate processes with no shared memory. How do they talk to each other? In-memory queues require a single runtime; websockets need a broker. The answer lies in a simpler primitive: durable, process-agnostic mailboxes.',
   sections: [
     {
       title: 'Mailbox mechanics',
@@ -29,18 +29,10 @@ for (const msg of inbox) {
     {
       callout: {
         type: 'info',
-        text: 'Agents don\'t share memory. "Telling" an agent something means writing to its inbox file. If the file is missing or empty, the agent has no messages.',
+        text: 'The filesystem is the message bus. No broker, no shared runtime — just append and drain. Agents can start and stop independently; messages persist across restarts.',
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 Tools (baseline)',
-    rows: [
-      { component: 'Agents', before: '1', after: 'lead + N teammates in subprocesses' },
-      { component: 'Communication', before: 'none', after: 'file-based JSONL mailboxes' },
-      { component: 'Coordination', before: 'none', after: 'lead assigns tasks via deliver()' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 13',
     prompts: [
@@ -52,7 +44,7 @@ for (const msg of inbox) {
   implementationSteps: [
     {
       title: 'File-based agent mailboxes',
-      body: 'Each agent has a JSONL inbox file. Appending a JSON line delivers a message; reading and clearing the file consumes it. The filesystem is the message bus — no in-memory state, no shared objects between processes.',
+      body: 'Why files over websockets or in-memory queues? Agents run in separate processes — often spawned, often short-lived. A file-based inbox survives process restarts, requires no broker, and works across any language or runtime. JSONL (one JSON object per line) gives structured messages without parsing a giant blob; append-only writes are atomic on POSIX.',
       code: {
         lang: 'typescript',
         snippet: `class Mailbox {
@@ -83,7 +75,7 @@ for (const msg of inbox) {
     },
     {
       title: 'Spawning teammate subprocesses',
-      body: 'Crew.hire() spawns a child process for each teammate and records them in a team config file. Each subprocess re-runs the same file with env vars (__TEAMMATE_NAME, __TEAMMATE_ROLE, __TEAMMATE_PROMPT, __TEAMMATE_INBOX) that trigger the teammate agent loop.',
+      body: 'Each teammate runs in its own process — isolation by design. Crew.hire() spawns a child that re-executes the same script with env vars (__TEAMMATE_NAME, __TEAMMATE_ROLE, etc.) to bootstrap the teammate loop. The team config file is the shared registry: the lead discovers who exists by reading it, not by in-process references.',
       code: {
         lang: 'typescript',
         snippet: `class Crew {
@@ -112,7 +104,7 @@ for (const msg of inbox) {
     },
     {
       title: 'The lead\'s communication tools',
-      body: 'The lead needs to send individual messages, read replies, and broadcast to all. Three tools cover these cases and keep the lead\'s HANDLERS focused on coordination rather than implementation details.',
+      body: 'The lead coordinates via tools, not direct calls. send_message, read_inbox, and broadcast abstract the mailbox — the LLM reasons about "tell X to do Y" without knowing about JSONL or file paths. This keeps the agent loop generic; only the tool implementations are team-aware.',
       code: {
         lang: 'typescript',
         snippet: `hire_teammate:  ({ name, role, prompt })       => crew.hire(name as string, role as string, prompt as string),
@@ -129,7 +121,7 @@ broadcast:      async ({ content }) => {
     },
     {
       title: 'Reading the inbox before each decision',
-      body: 'Draining the inbox at the start of every loop iteration means the lead always has the latest teammate reports before it calls the LLM. Messages that arrived while the lead was busy with its own tools appear as context in the next reasoning step.',
+      body: 'Why poll (drain each turn) instead of event-driven? The agent loop is inherently turn-based — it calls the LLM, gets tools, runs them, repeats. There is no event loop to interrupt. Draining at loop start batches all pending messages into the next reasoning step; the lead never misses a report because it always reads before deciding.',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {

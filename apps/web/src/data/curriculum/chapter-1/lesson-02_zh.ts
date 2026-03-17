@@ -3,13 +3,13 @@ import type { LessonLocale } from '../types'
 export const zh: LessonLocale = {
   title: '工具系统',
   subtitle: '工具变多，循环不变',
-  keyInsight: '循环保持不变——你只需扩展调度表',
-  description: '在 bash 基础上增加三个文件工具——共四个。循环代码完全不变——只是多了工具定义和一张调度表。',
-  problem: '只有一个工具时，循环可以直接调用处理函数。有四个工具时，你需要一种方式将工具调用路由到正确的函数，而不重写循环。如果你同时添加工具和修改循环，就制造了一个维护问题。',
+  keyInsight: '循环保持不变——你只需往注册表里加工具',
+  description: '在 bash 基础上增加三个文件工具——共四个。循环代码完全不变——只是多了工具定义和一张工具注册表。',
+  problem: '1.1 只给了 Agent 一个 bash——读写文件全靠 cat、sed。能跑，但啰嗦、慢、还丢结构。你希望有 read_file、write_file、edit_file。1.1 的循环本身不关心调用了哪个工具；缺的是一个工具注册中心，按名称查找并执行，且不碰循环。',
   sections: [
     {
-      title: '调度模式',
-      body: '一个普通的 Record<string, handler> 将工具名映射到函数。循环读取 HANDLERS[block.name] 并调用找到的函数。添加新工具意味着在映射中添加一条记录——其他什么都不变。',
+      title: '工具注册中心',
+      body: 'HANDLERS 就是一个工具注册表：Record<string, handler> 把工具名映射到异步函数。循环执行 HANDLERS[block.name](block.input)——不用 switch，不用 if/else。新增工具只需在注册表里加一行，循环完全不感知。未知工具名返回字符串错误，模型收到后可以自我纠正。',
     },
     {
       code: {
@@ -27,10 +27,10 @@ const result = await HANDLERS[block.name](block.input)`,
     {
       title: '相比 1.1 的变化',
       list: [
-        '新增了 read_file、write_file、edit_file 工具定义。',
-        'HANDLERS 映射工具名 → 函数。循环读取 HANDLERS[block.name]。',
-        'safePath() 确保文件路径不会超出工作目录范围。',
-        '循环主体与 1.1 完全相同。',
+        '三个新工具：read_file、write_file、edit_file——各自带 input_schema 供模型使用。',
+        'HANDLERS 注册表：工具名 → 处理函数。循环不变——只负责按名查找并调用。',
+        'safePath() 强制工作区边界——拦截 ../../../etc/passwd 这类路径逃逸。',
+        '循环主体完全一致——改动全在循环外。',
       ],
     },
     {
@@ -40,14 +40,6 @@ const result = await HANDLERS[block.name](block.input)`,
       },
     },
   ],
-  whatChanged: {
-    from: '1.1 核心循环',
-    rows: [
-      { component: '工具数量', before: '1 个（仅 bash）', after: '4 个（bash, read, write, edit）' },
-      { component: '循环主体', before: '硬编码处理函数', after: 'HANDLERS[name](input)' },
-      { component: '安全检查', before: '无', after: 'safePath() 边界检查' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 2',
     prompts: [
@@ -60,7 +52,7 @@ const result = await HANDLERS[block.name](block.input)`,
   implementationSteps: [
     {
       title: '工作区边界',
-      body: '没有限制，Agent 可以读写系统上的任何文件。一个拒绝工作目录之外路径的解析器是所有文件操作 Agent 的最小安全边界。',
+      body: '文件工具需要沙箱。safePath 以 WORKDIR 为基准解析相对路径，若结果逃出则抛错。所有文件操作都经它——无旁路。这是最小边界；生产环境常再加白名单或 deny 规则。',
       code: {
         lang: 'typescript',
         snippet: `function safePath(p: string): string {
@@ -72,7 +64,7 @@ const result = await HANDLERS[block.name](block.input)`,
     },
     {
       title: '三种文件操作',
-      body: '读取、写入和编辑是 Agent 修改文件系统的三种基本方式。每种操作都包裹一个 Node.js fs 操作，通过工作区边界检查，并返回纯字符串——工具结果可以安全地传回给模型。',
+      body: 'read_file：按行或字节截断，避免上下文溢出；告诉模型还有更多内容。write_file：自动 mkdir 父目录，原子覆盖。edit_file：查找替换，若 oldText 不存在则失败——绝不部分写入。全部返回字符串；错误以 Error: ... 形式，模型可见。',
       code: {
         lang: 'typescript',
         snippet: `async function runRead(path: string, limit?: number): Promise<string> {
@@ -112,8 +104,8 @@ async function runEdit(path: string, oldText: string, newText: string): Promise<
       },
     },
     {
-      title: '工具分发映射表',
-      body: '用工具名映射到处理函数的普通对象就能让工具从一个扩展到多个。循环按名称查找处理函数并调用——没有条件语句，没有 switch。',
+      title: '工具注册表',
+      body: 'HANDLERS 是整个工具系统的扩展点。新增工具 = 一条 TOOLS 定义 + 一条 HANDLERS 注册。循环从不按工具名分支——O(1) 查找。TypeScript 对 input 做类型断言是务实取舍；加 schema 校验更严格，但会增加运行时开销。',
       code: {
         lang: 'typescript',
         snippet: `// HANDLERS maps tool name → function — the loop never needs to know which tools exist
@@ -127,8 +119,8 @@ const HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<strin
       },
     },
     {
-      title: '使用分发表的循环',
-      body: '把分发表接入循环只需改一行。循环不再关心调用了哪个工具——它查找名称，调用处理函数，收集结果。',
+      title: '循环如何使用注册表',
+      body: '把硬编码的 runBash 换成 handler = HANDLERS[block.name]。若不存在，返回 Unknown tool: ...——模型收到反馈，可换工具重试。循环保持通用；所有工具相关逻辑都在注册表里。',
       code: {
         lang: 'typescript',
         snippet: `for (const block of response.content) {

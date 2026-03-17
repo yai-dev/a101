@@ -5,13 +5,13 @@ export const en: LessonLocale = {
   subtitle: 'Give the agent a checklist',
   keyInsight: 'An agent without a visible plan drifts — list the steps first, then execute',
   description: 'A todo tool lets the agent track its own plan as a structured list. A Drift Guard injects a reminder if the agent stops updating its todos.',
-  problem: 'On a 10-step task, the agent completes steps 1–3 then starts improvising because the plan faded from context. Tool results fill the window; the system prompt fades into the background. Without a persistent, visible plan, long tasks derail.',
+  problem: 'Complex work spans many steps. The agent nails steps 1–3, then drifts: tool results pile up, the original plan slips out of context, and the model starts improvising. This is not a capability gap — it is an attention gap. The plan exists in the system prompt, but it is no longer salient.',
   sections: [
     {
       title: 'How the todo tool works',
       list: [
-        'The agent calls todo with its full item list — the list is replaced entirely each call.',
-        'Only one item can be in_progress at a time, preventing the agent from claiming multiple tasks.',
+        'The agent calls todo with its full item list — each call replaces the list entirely (agent owns the plan).',
+        'Only one item can be in_progress at a time — prevents the illusion of multitasking.',
         'Format: { id, text, status: "pending" | "in_progress" | "completed" }.',
       ],
     },
@@ -35,15 +35,6 @@ messages.push({ role: 'user', content: results })`,
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 Tools',
-    rows: [
-      { component: 'Tools', before: '4', after: '5 (+todo)' },
-      { component: 'Planning', before: 'none', after: 'createAgenda() with statuses' },
-      { component: 'Drift Guard', before: 'none', after: '<reminder> after 3 idle rounds' },
-      { component: 'Loop', before: 'simple dispatch', after: '+staleTurns counter' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 5',
     prompts: [
@@ -55,7 +46,7 @@ messages.push({ role: 'user', content: results })`,
   implementationSteps: [
     {
       title: 'The plan data structure',
-      body: 'A structured list with status fields is the minimum viable plan representation. Enforcing a single "active" item prevents the agent from claiming multiple tasks in flight simultaneously.',
+      body: 'A structured list with status fields is the minimum viable plan representation. Why only one active item? Because the model cannot truly multitask — allowing multiple in_progress items creates the illusion of parallel work while the agent actually hops between half-done tasks.',
       code: {
         lang: 'typescript',
         snippet: `const STATUS = { Pending: 'pending', Active: 'in_progress', Done: 'completed' } as const
@@ -87,7 +78,7 @@ function createAgenda() {
     },
     {
       title: 'The todo tool',
-      body: 'Giving the agent a tool to update its own plan keeps the plan visible in the conversation history. The list replaces itself entirely on each call — the agent owns its plan, not the host.',
+      body: 'The plan must live in the conversation, not only in the system prompt. A tool lets the agent write its plan into tool results — visible, updatable, and refreshed each turn. Full replacement on each call (no merge) keeps the agent in charge: it owns the plan, not the host.',
       code: {
         lang: 'typescript',
         snippet: `todo: ({ items }) => {
@@ -112,7 +103,7 @@ function createAgenda() {
     },
     {
       title: 'Instructing the agent to plan first',
-      body: 'A tool is only useful if the model uses it at the right time. Adding an explicit instruction to call the todo tool at task start and on plan changes is the behavioral trigger that makes the system work.',
+      body: 'Tools are useless if the model never calls them. The system prompt must explicitly instruct: call todo at task start and whenever the plan changes. This behavioral trigger is as important as the tool definition itself.',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a coding agent at \${WORKDIR}.
@@ -122,7 +113,7 @@ Use bash, read_file, write_file, edit_file to complete tasks.\``,
     },
     {
       title: 'The drift guard',
-      body: 'On long tasks, context fills up and the todo tool quietly disappears from the model\'s attention. Counting turns since the last update and appending a reminder to the last tool result when the counter exceeds a threshold brings the plan back into focus automatically.',
+      body: 'Even with a todo tool, long tasks cause drift: the model stops updating. The Drift Guard counts turns since the last todo call; after a threshold (e.g. 3), it appends a reminder to the last tool result. The plan resurfaces without a new system prompt — minimal intervention, maximum effect.',
       code: {
         lang: 'typescript',
         snippet: `let staleTurns = 0

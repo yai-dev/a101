@@ -5,14 +5,14 @@ export const zh: LessonLocale = {
   subtitle: '在 Agent 执行途中发送新指令',
   keyInsight: '工具运行期间输入被排队，在下次 LLM 调用前注入',
   description: '一个非阻塞的 stdin 队列在 Agent 忙于工具时收集输入，并在下一次 LLM 调用前将消息注入对话。',
-  problem: '一旦 Agent 开始任务，事件循环就忙于等待工具调用。如果你输入了什么，要等当前这轮结束后才能被看到——这可能是一个长任务的几分钟之后。你需要一种不中断运行中工具的方式来发送新指令。',
+  problem: 'Agent 正在递归列出所有文件。你突然只想看 TypeScript 文件——但它已经在跑了。1.2 里 stdin 被阻塞，直到内层循环结束。你只能等，或者杀掉重来。引导机制解决这个问题：运行中照常输入，内容进队列，在下次 LLM 调用前注入。不打断工具；Agent 在检入时自然看到你的补充。',
   sections: [
     {
       title: '引导队列的工作方式',
       list: [
-        'createSteeringQueue() 打开一个与 Agent 并行运行的 readline 接口。',
-        '你输入的每一行都进入 queue: string[]。',
-        '在每次 LLM 调用前，drain() 提取队列并将消息注入对话。',
+        'createSteeringQueue() 启动 readline 接口——非阻塞，与 Agent 并行运行。',
+        '你输入的行进入 queue: string[]。无需 await；Agent 继续跑。',
+        '每次 LLM 调用前，drain() 原子清空队列并注入为 user 消息。splice(0) 保证不重复投递。',
       ],
     },
     {
@@ -35,14 +35,6 @@ while (hasToolCalls || pending.length > 0) {
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 工具系统',
-    rows: [
-      { component: '输入方式', before: '启动时单次提示', after: 'readline 队列随时接收输入' },
-      { component: '循环结构', before: '单层 while 循环', after: '外层 + 内层循环，含 drain()' },
-      { component: 'Agent 控制', before: '启动后无法干预', after: '通过 stdin 随时引导' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 3',
     prompts: [
@@ -55,7 +47,7 @@ while (hasToolCalls || pending.length > 0) {
   implementationSteps: [
     {
       title: '引导队列',
-      body: 'Agent 忙于执行工具时，stdin 会被忽略。引导队列在后台运行一个 readline 接口，积累你输入的内容，等待在下一次 LLM 调用前注入。',
+      body: 'Agent 循环在工具执行时阻塞；stdin 本会一直等。createSteeringQueue 挂一个 readline 监听器，把行推入队列。循环从不直接读 stdin——只在每次模型调用前 drain 队列。设计：每会话一个队列；drain 一步返回并清空。',
       code: {
         lang: 'typescript',
         snippet: `function createSteeringQueue() {
@@ -77,7 +69,7 @@ while (hasToolCalls || pending.length > 0) {
     },
     {
       title: '邀请引导的系统提示词',
-      body: '告诉模型它可能在任务进行中收到新指令，与实际传递这些指令同样重要。系统提示词设定预期；循环重组使传递成为可能。',
+      body: '模型必须知道引导是允许的——否则可能忽略或误解任务中的消息。系统提示词加一句：「用户可能在执行过程中发送额外指令。」循环负责投递；提示词告诉模型要据此行动。',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a coding agent at \${WORKDIR}. Use tools to complete tasks.
@@ -96,7 +88,7 @@ async function agentLoop(initialMessages: Anthropic.MessageParam[], steering: Re
     },
     {
       title: '支持实时注入的内层循环',
-      body: '内层循环在工具运行或消息队列非空时继续。每次 LLM 调用前，待处理消息被注入对话——模型在下一个推理步骤时就能看到它们。',
+      body: '关键改动：循环条件为 hasToolCalls || pending.length > 0。这样在工具执行期间你输入时，循环会继续跑，你的消息在下次调用前被注入。取舍：不打断正在运行的工具；模型只在推理边界看到引导。这是刻意的——工具是原子的。',
       code: {
         lang: 'typescript',
         snippet: `// continue while tools ran OR there are queued steering messages to inject
@@ -120,7 +112,7 @@ while (hasToolCalls || pending.length > 0) {
     },
     {
       title: '组装整体',
-      body: '引导队列在外层循环开始前创建一次，传入每次 agentLoop 调用。退出时关闭它，防止 readline 句柄悬空。',
+      body: '引导队列只创建一次，在所有 agentLoop 调用间共享。传入内层循环以便 drain。退出时必须 steering.close()——否则 readline 句柄会让进程常驻。与 1.2 的 REPL 同构，但队列贯穿内层循环。',
       code: {
         lang: 'typescript',
         snippet: `const steering = createSteeringQueue()

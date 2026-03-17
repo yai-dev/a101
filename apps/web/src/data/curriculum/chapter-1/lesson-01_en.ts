@@ -5,11 +5,11 @@ export const en: LessonLocale = {
   subtitle: 'One loop, one stop condition',
   keyInsight: 'The minimal agent is a while loop with one exit: stop_reason !== "tool_use"',
   description: 'Strip an agent down to its smallest possible form: a while loop that calls the LLM and executes tools until the model says it\'s done.',
-  problem: 'A language model can reason about code, but it can\'t touch the real world — it can\'t read files, run tests, or check errors. Without a loop, you have to copy-paste every tool result back by hand. You become the loop.',
+  problem: 'What is an agent, really? A language model reasons in text — it can\'t read files, run tests, or see what happened. The agent is the loop that bridges that gap: call the model, run what it asks, feed the result back, repeat until done. Without it, you\'re the one copy-pasting results — you become the loop.',
   sections: [
     {
       title: 'The loop',
-      body: 'The model controls when the loop ends, not you. When stop_reason is anything other than tool_use — whether end_turn, max_tokens, or something else — the loop exits. Every tool result goes back as a user message so the model sees what happened before deciding the next step.',
+      body: 'The model owns the exit condition — not you. When stop_reason is anything other than tool_use (end_turn, max_tokens, etc.), the loop exits. Design trade-off: treating tool results as user messages keeps the API simple and lets the model see the full chain of cause and effect before each decision.',
     },
     {
       code: {
@@ -26,9 +26,9 @@ export const en: LessonLocale = {
     {
       title: 'Three things to notice',
       list: [
-        'The model decides when to stop — stop_reason !== "tool_use" is the exit condition.',
-        'Tool results go back as user messages. The model needs to see what happened.',
-        'The loop doesn\'t know what tool ran. It just dispatches whatever the model asked for.',
+        'Model owns the stop — stop_reason !== "tool_use" is the single exit condition.',
+        'Tool results as user messages — the model must see outcomes before deciding next steps.',
+        'Loop is tool-agnostic — it dispatches whatever the model requests; no hard-coded tool logic.',
       ],
     },
     {
@@ -50,7 +50,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'The client and its one tool',
-      body: 'The agent needs exactly one input/output channel to the real world. A single bash tool keeps the first version as simple as possible — one tool to rule them all until we understand the loop.',
+      body: 'Architectural choice: one tool (bash) for the first version. It gives the agent full filesystem and process access while keeping the loop logic minimal. We add more tools later; the loop stays unchanged.',
       code: {
         lang: 'typescript',
         snippet: `const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
@@ -68,7 +68,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: 'A safe command runner',
-      body: 'The LLM cannot run shell commands directly, so we need a bridge. runBash turns any shell command into a Promise<string> — errors included — so the loop never has to worry about exceptions.',
+      body: 'Errors as values, not exceptions — runBash returns Error: ... strings instead of throwing. The loop stays linear; the model sees failures and can retry or adjust. Common pitfall: letting exceptions bubble would break the loop and lose context.',
       code: {
         lang: 'typescript',
         snippet: `async function runBash(command: string): Promise<string> {
@@ -83,7 +83,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: 'The agent loop',
-      body: 'The loop is the core idea: call the model, do what it asks, repeat. The only exit condition is when the model stops requesting tools. Everything else — what tool was called, what it returned — is handled inside the loop.',
+      body: 'Core architecture: call model → record response → if tool_use, execute and push results → repeat. The loop records the assistant message before checking stop_reason so the final reply is always in history. Multiple tool_use blocks per response are handled in one pass.',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
@@ -107,7 +107,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: 'The REPL shell',
-      body: 'A read-eval-print loop wraps the agent so you can send tasks from stdin. The history array persists across turns so the agent can reference what happened in previous interactions.',
+      body: 'The REPL mutates a shared history array — each turn appends to it. The agent sees prior turns without re-prompting. Design: we print only text blocks from the last message; tool_use blocks are internal and not shown.',
       code: {
         lang: 'typescript',
         snippet: `const history: Anthropic.MessageParam[] = []

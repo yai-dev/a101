@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const zh: LessonLocale = {
   title: '团队协议',
   subtitle: '有类型、有请求-响应配对的消息',
-  keyInsight: '一个请求-响应模式驱动所有团队协商',
-  description: '给消息加上类型和 requestId，让收发双方都清楚当前是什么类型的交互，以及哪条响应对应哪条请求。',
-  problem: '在 5.1 中，每条消息只是一个字符串。接收方 Agent 必须猜测它是任务、状态更新还是审批请求。没有类型化消息和关联 ID，多 Agent 对话会变得模糊且不可靠。',
+  keyInsight: '类型化消息加上 requestId，把邮箱升级为结构化协议层——关机、审批及未来所有协商共用同一模式。',
+  description: '扩展邮箱：增加消息类型和关联 ID。收发双方都清楚交互种类（plan_submit 还是 shutdown_request）以及响应对应的请求。同一请求-响应模式可复用到所有双方协商。',
+  problem: '单向通知用 fire-and-forget 即可，但协调往往需要请求-响应：「提交计划并等待审批」「请求关机并确认」。没有类型化消息和关联 ID，接收方无法正确路由，发送方也无法将回复与待处理请求一一对应。',
   sections: [
     {
       title: '本课的消息类型',
@@ -38,14 +38,6 @@ await mailbox.deliver('lead', req.from, decision, 'plan_response', requestId)
       },
     },
   ],
-  whatChanged: {
-    from: '5.1 Agent 团队',
-    rows: [
-      { component: '消息格式', before: '纯字符串', after: '类型化 + requestId 字段' },
-      { component: '关机', before: '无', after: 'shutdown_request / shutdown_ack 握手' },
-      { component: '计划审批', before: '无', after: 'plan_submit / plan_response 流程' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 14',
     prompts: [
@@ -57,7 +49,7 @@ await mailbox.deliver('lead', req.from, decision, 'plan_response', requestId)
   implementationSteps: [
     {
       title: '带关联 ID 的类型化消息',
-      body: '纯字符串含义模糊：这是任务、状态报告还是审批？添加 type 字段使意图明确。requestId 字段将响应与请求绑定，让发送方能解决正确的待处理 Promise。',
+      body: '为何要类型？纯字符串无法区分「这是我的计划」和「我要关机」。接收方需要路由：plan_submit → approvalRequests 映射，shutdown_ack → 解析关机 Promise。为何要 requestId？多个请求可能同时进行；响应中回传 requestId 让发送方能准确关联，无需猜测。',
       code: {
         lang: 'typescript',
         snippet: `type MsgType =
@@ -82,7 +74,7 @@ type RequestStatus = 'pending' | 'approved' | 'rejected'`,
     },
     {
       title: '关机握手',
-      body: '干净地停止 Worker 线程需要确认——否则 lead 无法知道何时可以安全退出。使用类型化消息和匹配 requestId 的请求-响应握手，是可扩展到所有双方协商的通用模式。',
+      body: '关机不能 fire-and-forget：lead 必须确认队员已响应并退出。握手（shutdown_request → shutdown_ack，同一 requestId）是标准的请求-响应模式。一旦建立，计划审批及未来所有协商都复用同一机制。',
       code: {
         lang: 'typescript',
         snippet: `// Lead sends:
@@ -99,7 +91,7 @@ ack_shutdown: ({ request_id }) => mailbox.deliver(name, 'lead', 'OK', 'shutdown_
     },
     {
       title: '行动前的计划审批',
-      body: '让队员在未经审查的情况下行动，有不可逆变更的风险。plan_submit / plan_response 流程给 lead 提供了一个否决点：队员等待批准后再继续，lead 像处理其他消息一样在收件箱中看到计划。',
+      body: '未经审查的行动有不可逆风险。plan_submit / plan_response 流程插入一道关卡：队员阻塞直到 lead 批准或拒绝。lead 在收件箱中看到计划、决策，并用同一 requestId 回复。队员仅在获批后解除阻塞并继续。',
       code: {
         lang: 'typescript',
         snippet: `// Teammate submits plan:
@@ -121,7 +113,7 @@ approve_plan: async ({ request_id, feedback }) => {
     },
     {
       title: '追踪协议状态',
-      body: 'lead 的 Agent 循环每轮清空收件箱并按消息类型路由：plan_submit 消息存入 approvalRequests 映射（以 requestId 为键）；shutdown_ack 消息解决对应的待处理关机请求。list_requests 工具让 Agent 一目了然地查看所有待处理请求。',
+      body: 'lead 在按 requestId 索引的 Map 中维护协议状态。每次 inbox drain 按类型路由：plan_submit → approvalRequests，shutdown_ack → 解析关机。LLM 不直接管理这些 Map；list_requests 暴露待处理状态，让 agent 决定何时批准或等待。状态在进程内，消息是传输层。',
       code: {
         lang: 'typescript',
         snippet: `// Each turn, the lead drains its inbox and routes by message type:

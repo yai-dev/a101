@@ -11,13 +11,13 @@ export const chapter3: Chapter = {
     title: 'Context',
     subtitle: 'Managing what the agent sees',
     description:
-      'Learn how to keep agents running indefinitely with context compaction, and how to engineer context intentionally for better results.',
+      'Context fills up — learn three-layer compaction to run long sessions. Then understand context engineering: what the model sees at each step determines agent quality.',
   },
   zh: {
     title: '上下文',
     subtitle: '管理 Agent 所看到的内容',
     description:
-      '学习如何通过上下文压缩让 Agent 无限期运行，以及如何有意识地工程化上下文以获得更好的结果。',
+      '上下文会填满——学习三层压缩以支撑长时会话。进而理解上下文工程：模型在每一步看到什么，决定了 Agent 的质量。',
   },
   lessons: [
     {

@@ -5,15 +5,15 @@ export const zh: LessonLocale = {
   subtitle: '为专项任务启动全新的子 Agent',
   keyInsight: '子 Agent 使用独立的 messages[]，保持父 Agent 上下文清洁',
   description: '父 Agent 获得一个 task 工具，可以启动拥有空白上下文的子 Agent。只有子 Agent 的最终文字摘要会返回给父 Agent。',
-  problem: '长而多部分的任务会快速填满上下文窗口。一旦窗口填满，Agent 开始丢弃早期上下文——它忘记了自己已经做过什么。你需要一种不污染父 Agent 对话历史的深度工作卸载方式。',
+  problem: '有些任务对单一上下文来说太大了。研究、实现、测试、文档——多环节工作很快填满窗口，Agent 开始丢弃早期上下文，忘记已做过的事。解法不是更大的窗口，而是新的窗口：把专项子工作交给子 Agent，在隔离环境中运行，只返回摘要。',
   sections: [
     {
       title: '子 Agent 有什么、没有什么',
       list: [
-        '有：对同一文件系统的完整访问权限。',
-        '没有：父 Agent 的对话历史。',
-        '没有：task 工具（防止递归启动）。',
-        '返回：只有最终的文字摘要——子 Agent 的完整上下文被丢弃。',
+        '有：完整文件系统访问（共享工作区）。',
+        '没有：父 Agent 的对话历史——全新上下文，无继承噪音。',
+        '没有：task 工具——防止递归启动。',
+        '返回：仅最终文字摘要；子 Agent 的完整上下文被丢弃。',
       ],
     },
     {
@@ -33,14 +33,6 @@ export const zh: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '2.1 任务清单',
-    rows: [
-      { component: '工具数量', before: '5', after: '6 (+task)' },
-      { component: '上下文范围', before: '单一共享上下文', after: '父 + 隔离的子上下文' },
-      { component: '结果传递', before: '直接', after: '仅文字摘要' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 6',
     prompts: [
@@ -52,7 +44,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '自包含的子 Agent',
-      body: '子 Agent 获得一个只含委托提示的全新消息数组——没有父 Agent 的任何历史。它运行自己的工具循环，产生自己的工具调用，最终只返回文本回复。父 Agent 看到的是干净的摘要，仅此而已。',
+      body: '子 Agent 以单条消息起步：委托提示。无父级历史。它运行自己的工具循环、发起自己的工具调用，只返回最终文本回复。为何丢弃其余？因为父 Agent 的职责是协调，不是重放每一次文件读取和 bash 执行。摘要足矣。',
       code: {
         lang: 'typescript',
         snippet: `async function spawnSubAgent(prompt: string, description?: string): Promise<string> {
@@ -82,7 +74,7 @@ export const zh: LessonLocale = {
     },
     {
       title: '委托工具',
-      body: '将 spawnSubAgent 包装成工具定义，让父 Agent 的模型控制何时委托。工具描述说明了隔离契约——"独立上下文、共享文件系统、仅返回文本摘要"。',
+      body: '把 spawnSubAgent 包装成工具，让父 Agent 决定何时委托。工具描述写明契约：独立上下文、共享文件系统、仅返回文本摘要。模型会学会何时值得为子工作付出启动成本。',
       code: {
         lang: 'typescript',
         snippet: `{
@@ -104,7 +96,7 @@ task: ({ prompt, description }) => spawnSubAgent(prompt as string, description a
     },
     {
       title: '将父 Agent 定位为协调者',
-      body: '父 Agent 需要知道自己有委托选项。系统提示词描述委托工具及其契约（独立上下文、文件系统访问、文本摘要返回），让模型对合适的工作使用委托。',
+      body: '父 Agent 必须知道自己可以委托。系统提示描述 task 工具及其契约——独立上下文、共享文件系统、摘要返回。这会让模型倾向于把专项子任务卸出去，而不是把所有东西塞进一个上下文。',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a lead coding agent at \${WORKDIR}.
@@ -115,7 +107,7 @@ Use bash, read_file, write_file, edit_file for your own work.\``,
     },
     {
       title: '上下文隔离的实际效果',
-      body: '子 Agent 委托的关键特性是什么不会回来：子 Agent 所有的工具调用、文件读取和中间推理都留在被丢弃的消息数组中。父 Agent 保持专注于高层决策。',
+      body: '子 Agent 委托的力量在于什么被留在后面：工具调用、文件读取、中间推理——全部留在子 Agent 被丢弃的消息数组中。只有最终文本块跨越边界。父 Agent 保持精简，专注于高层编排。',
       code: {
         lang: 'typescript',
         snippet: `// Only the final text summary returns to the parent — the sub-agent's full context is discarded

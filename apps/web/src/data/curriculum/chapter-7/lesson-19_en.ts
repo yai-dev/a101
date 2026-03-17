@@ -3,11 +3,11 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: '24/7 AI Agent Assistant',
   subtitle: 'Build an OpenClaw-style always-on intelligent assistant',
-  keyInsight: 'Unlike one-off scripts, an always-on agent runs continuously — it polls for tasks, takes proactive action, and is reachable via the channels you already use.',
+  keyInsight: 'Always-on means a heartbeat loop: poll, decide, act. The agent is reachable through your existing channels (messaging, queue) and does not wait for you to start it.',
   description:
-    'Build an AI agent assistant similar to OpenClaw: a 24/7 intelligent helper that runs locally, listens for tasks from multiple channels (e.g. messaging apps), and executes them autonomously. It can manage email, calendar, files, and external services without waiting for you to trigger each step.',
+    'Build an OpenClaw-style 24/7 assistant: runs locally, polls for tasks from multiple channels (messaging, queue), and executes autonomously. Manages email, calendar, files, and external services — the agent decides when to act, not you.',
   problem:
-    'Traditional agents run on demand — you start them, they do one task, they exit. You need an assistant that stays on duty: checks for pending work every N minutes, handles incoming messages, and takes proactive action. Like having a personal AI employee that works around the clock.',
+    'Traditional agents are one-shot: you start them, they do one task, they exit. You need an assistant that stays on duty — polls for tasks every N minutes, handles incoming messages, and acts proactively. The shift: from "run when invoked" to "run continuously and decide when to act."',
   sections: [
     {
       callout: {
@@ -21,14 +21,14 @@ export const en: LessonLocale = {
         'Heartbeat loop: poll for pending tasks on a schedule (e.g. every 30 minutes).',
         'Multi-channel inbox: receive tasks from WhatsApp, Telegram, Slack, or a local queue.',
         'Autonomous execution: agent decides and acts without waiting for user prompts.',
-        'Persistent memory: daily logs and long-term knowledge for context across sessions.',
+        'Persistent memory: daily logs and long-term knowledge for cross-session context.',
       ],
     },
   ],
   implementationSteps: [
     {
       title: 'Coming soon',
-      body: 'This lesson has not been published yet. Check back for updates.',
+      body: 'Implementation details will be published when this lesson is ready. The architecture: a main loop with setInterval polling, channel adapters (e.g. Telegram API) that push tasks into a queue, and a persistent store for logs and knowledge across sessions.',
     },
   ],
 }

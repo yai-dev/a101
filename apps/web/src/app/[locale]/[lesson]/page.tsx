@@ -14,6 +14,8 @@ import {
   type Lesson,
   type LessonLocale,
 } from '@/data/curriculum'
+import { getLessonSource } from '@/data/curriculum/lesson-sources'
+import { LessonTabs, type SourceToken } from '@/components/lesson-tabs'
 import { locales, getDictionary, type Locale } from '@/i18n'
 
 export function generateStaticParams() {
@@ -171,42 +173,6 @@ function SidebarNav({ lessons, currentSlug, locale }: {
   )
 }
 
-// ── What Changed table ────────────────────────────────────────────────────────
-
-function WhatChangedTable({ data, locale }: { data: LessonLocale['whatChanged']; locale: string }) {
-  if (!data) return null
-  const headers = locale === 'zh'
-    ? ['组件', '之前', '现在']
-    : ['Component', 'Before', 'After']
-  return (
-    <div>
-      <h2 className="font-mono text-xl font-semibold text-white mb-4">
-        {locale === 'zh' ? `对比 ${data.from}` : `What Changed from ${data.from}`}
-      </h2>
-      <div className="rounded-lg border border-midnight-border overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-midnight-border bg-slate-900/40">
-              {headers.map(h => (
-                <th key={h} className="px-4 py-2.5 text-left text-xs font-mono text-slate-500 uppercase">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.map((row, i) => (
-              <tr key={i} className="border-b border-midnight-border/50 last:border-0">
-                <td className="px-4 py-2.5 font-mono text-xs text-slate-400">{row.component}</td>
-                <td className="px-4 py-2.5 text-slate-500 text-xs">{row.before}</td>
-                <td className="px-4 py-2.5 text-teal-300 text-xs font-medium">{row.after}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
 // ── Try It block ──────────────────────────────────────────────────────────────
 
 function TryItBlock({ data, locale }: { data: LessonLocale['tryIt']; locale: string }) {
@@ -258,6 +224,22 @@ export default async function LessonPage({
 
   const problemHeading = locale === 'zh' ? '问题' : 'Problem'
   const howItWorksHeading = locale === 'zh' ? '如何工作' : 'How It Works'
+
+  const lessonSource = getLessonSource(slug)
+  let sourceTokens: SourceToken[][] | null = null
+  let sourceBg: string | null = null
+  let sourceFg: string | null = null
+  if (lessonSource) {
+    const result = await codeToTokens(lessonSource.source, {
+      lang: 'typescript',
+      theme: 'github-dark-default',
+    })
+    sourceTokens = result.tokens.map(line =>
+      line.map(t => ({ content: t.content, color: t.color })),
+    )
+    sourceBg = result.bg ?? null
+    sourceFg = result.fg ?? null
+  }
 
   return (
     <div className="pt-16 min-h-screen">
@@ -357,9 +339,6 @@ export default async function LessonPage({
                 </div>
               )}
 
-              {/* What Changed */}
-              <WhatChangedTable data={lessonData.whatChanged} locale={locale} />
-
               {/* Try It */}
               <TryItBlock data={lessonData.tryIt} locale={locale} />
 
@@ -396,6 +375,18 @@ export default async function LessonPage({
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Source Code / Deep Dive tabs */}
+            <div className="mt-12">
+              <LessonTabs
+                sourceTokens={sourceTokens}
+                sourceBg={sourceBg}
+                sourceFg={sourceFg}
+                sourceFile={lessonSource?.sourceFile ?? null}
+                slug={slug}
+                locale={locale}
+              />
             </div>
 
             {/* Prev / Next */}

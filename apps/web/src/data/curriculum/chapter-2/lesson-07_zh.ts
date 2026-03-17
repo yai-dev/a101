@@ -5,13 +5,13 @@ export const zh: LessonLocale = {
   subtitle: '按需加载专业知识',
   keyInsight: '按需将知识作为 tool_result 注入，而非预先写入系统提示',
   description: '技能是存放在 skills/ 目录下的 Markdown 文件。系统提示只列出技能名称，仅当 Agent 调用 load_skill 时才注入完整内容。',
-  problem: '你不能把所有专家指令都放在系统提示中——即使用不到，每次调用都要消耗 Token。但没有这些指令，Agent 在专项任务上表现糟糕。你需要一种随用随取、不用不付费的知识提供方式。',
+  problem: '把专家指令硬编码进系统提示无法扩展。每个技能增加数百 token——每次调用都付费，哪怕任务根本用不到。但没有这些知识，Agent 在专项任务上表现糟糕。解法：在提示里保留轻量注册表；仅当 Agent 显式加载技能时，才注入完整内容。',
   sections: [
     {
       title: '两层结构',
       list: [
-        '第一层（始终开启）：registry.describe() 在系统提示中每个技能添加一行，总计约 100 个 Token。',
-        '第二层（按需加载）：load_skill 在 Agent 需要时将完整的 SKILL.md 内容作为工具结果注入。',
+        '第一层（始终开启）：registry.describe() 在系统提示中每个技能加一行——总计约 100 token，不是每个技能 100。',
+        '第二层（按需加载）：load_skill 在 Agent 显式请求时，将完整 SKILL.md 内容作为工具结果注入。',
       ],
     },
     {
@@ -35,14 +35,6 @@ description: 使用 pdfminer 处理 PDF 文件
       },
     },
   ],
-  whatChanged: {
-    from: '2.2 子 Agent 委托',
-    rows: [
-      { component: '工具数量', before: '6', after: '7 (+load_skill)' },
-      { component: '知识传递', before: '全部写入系统提示', after: '两层：摘要 + 按需完整内容' },
-      { component: 'Token 成本', before: '固定（始终包含所有指令）', after: '可变（只加载需要的内容）' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 7',
     prompts: [
@@ -54,7 +46,7 @@ description: 使用 pdfminer 处理 PDF 文件
   implementationSteps: [
     {
       title: '双层知识存储',
-      body: 'Skills 以 Markdown 文件存储在磁盘上。注册表启动时只将名称和一行描述加载到内存——昂贵的完整内容留在磁盘上，等待被明确请求。',
+      body: '为何用文件？技能是 Markdown——可人工编辑、可版本管理，无需数据库。注册表启动时扫描，内存里只保留名称和一行描述。完整内容留在磁盘，仅在 load_skill 被调用时读取。Token 成本随实际使用增长，而非技能数量。',
       code: {
         lang: 'typescript',
         snippet: `interface SkillMeta { name: string; description: string; tags?: string }
@@ -88,7 +80,7 @@ class SkillRegistry {
     },
     {
       title: '解析 skill 元数据',
-      body: '每个 SKILL.md 顶部的 YAML 式 frontmatter 块包含名称和描述。扫描器读取每个子目录，用正则解析 frontmatter，只注册具备两个必填字段的条目。',
+      body: '每个 SKILL.md 顶部有 YAML 式 frontmatter（name、description）。扫描器遍历子目录，用正则解析（无 YAML 依赖），只注册两个字段都有的条目。rest.join(\':\') 处理值中含冒号的情况（如 URL）。',
       code: {
         lang: 'typescript',
         snippet: `const match = raw.match(/^---\\n([\\s\\S]*?)\\n---\\n([\\s\\S]*)$/)
@@ -108,7 +100,7 @@ if (meta.name && meta.description) {
     },
     {
       title: '两层按需交付',
-      body: 'describe() 生成注入系统提示词的紧凑注册表列表——每个 skill 约 100 token。load() 只在模型请求时将完整 skill 内容作为工具结果注入，将空闲 token 成本保持在接近零的水平。',
+      body: 'describe() 生成注入系统提示的紧凑列表——每个技能一行，总计约 100 token。load() 仅在模型调用 load_skill 时返回完整内容作为工具结果。空闲成本接近零；模型只在拉取知识时付费。',
       code: {
         lang: 'typescript',
         snippet: `// Layer 1: only names + descriptions — goes in system prompt (~100 tokens per skill)
@@ -131,7 +123,7 @@ load(name: string): string {
     },
     {
       title: '将注册表接入 Agent',
-      body: '启动时扫描 skills 目录构建注册表。系统提示词包含紧凑列表。load_skill 工具处理函数调用 registry.load()——两层现在连通，Agent 可以按需拉取知识。',
+      body: '启动：扫描 skills 目录，构建注册表。系统提示：包含 registry.describe()。工具处理：load_skill 调用 registry.load()。两层连通后，Agent 在提示里看到菜单，通过工具调用拉取完整内容。无预先 token 消耗。',
       code: {
         lang: 'typescript',
         snippet: `const registry = new SkillRegistry()

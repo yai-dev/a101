@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Team Protocol',
   subtitle: 'Typed messages with request/response pairing',
-  keyInsight: 'One request-response pattern drives all team negotiation',
-  description: 'Add message types and requestId to the mailbox so both sides know what kind of exchange they\'re in and which response matches which request.',
-  problem: 'In 5.1, every message is just a string. The receiving agent has to guess whether it\'s a task, a status update, or a request for approval. Without typed messages and correlation IDs, multi-agent conversations become ambiguous and unreliable.',
+  keyInsight: 'Typed messages plus requestId turn the mailbox into a structured protocol layer — one pattern for shutdown, approval, and any future negotiation.',
+  description: 'Extend the mailbox with message types and correlation IDs. Both sides know the exchange kind (plan_submit vs shutdown_request) and which response pairs with which request. The same request-response pattern scales to all two-party negotiations.',
+  problem: 'Fire-and-forget messages work for one-way notifications, but coordination often needs request-response: "submit a plan and wait for approval," "request shutdown and confirm." Without typed messages and correlation IDs, the receiver cannot route correctly, and the sender cannot match replies to pending requests.',
   sections: [
     {
       title: 'Message types in this lesson',
@@ -38,14 +38,6 @@ await mailbox.deliver('lead', req.from, decision, 'plan_response', requestId)
       },
     },
   ],
-  whatChanged: {
-    from: '5.1 Agent Teams',
-    rows: [
-      { component: 'Message format', before: 'plain string', after: 'typed + requestId field' },
-      { component: 'Shutdown', before: 'none', after: 'shutdown_request / shutdown_ack handshake' },
-      { component: 'Plan approval', before: 'none', after: 'plan_submit / plan_response flow' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 14',
     prompts: [
@@ -57,7 +49,7 @@ await mailbox.deliver('lead', req.from, decision, 'plan_response', requestId)
   implementationSteps: [
     {
       title: 'Typed messages with correlation IDs',
-      body: 'A plain string is ambiguous: is this a task, a status report, or an approval? Adding a type field makes intent explicit. A requestId field ties a response to its request so the sender can resolve the right pending Promise.',
+      body: 'Why types? A string alone cannot distinguish "here is my plan" from "I am shutting down." The receiver needs to route: plan_submit → approvalRequests map, shutdown_ack → resolve shutdown promise. Why requestId? Multiple requests can be in flight; echoing it back in the response lets the sender correlate without guessing.',
       code: {
         lang: 'typescript',
         snippet: `type MsgType =
@@ -82,7 +74,7 @@ type RequestStatus = 'pending' | 'approved' | 'rejected'`,
     },
     {
       title: 'The shutdown handshake',
-      body: 'Cleanly stopping a worker thread requires confirmation — otherwise the lead cannot know when it is safe to exit. The request/response handshake using typed messages and a matching requestId is the same pattern that scales to all two-party negotiations.',
+      body: 'Shutdown cannot be fire-and-forget: the lead must know when the teammate has acknowledged and exited. The handshake (shutdown_request → shutdown_ack, same requestId) is the canonical request-response pattern. Once you have it, plan approval and any future negotiation reuse the same mechanics.',
       code: {
         lang: 'typescript',
         snippet: `// Lead sends:
@@ -99,7 +91,7 @@ ack_shutdown: ({ request_id }) => mailbox.deliver(name, 'lead', 'OK', 'shutdown_
     },
     {
       title: 'Plan approval before action',
-      body: 'Letting a teammate act without review risks irreversible changes. The plan_submit / plan_response flow gives the lead a veto point: the teammate waits for approval before proceeding, and the lead sees the plan in its inbox like any other message.',
+      body: 'Unreviewed action risks irreversible changes. The plan_submit / plan_response flow inserts a gate: the teammate blocks until the lead approves or rejects. The lead sees the plan in its inbox, decides, and replies with the same requestId. The teammate unblocks and proceeds only on approval.',
       code: {
         lang: 'typescript',
         snippet: `// Teammate submits plan:
@@ -121,7 +113,7 @@ approve_plan: async ({ request_id, feedback }) => {
     },
     {
       title: 'Tracking protocol state',
-      body: 'The lead\'s agent loop drains the inbox each turn and routes typed messages: plan_submit messages are stored in an approvalRequests map keyed by requestId; shutdown_ack messages resolve their pending shutdown request. The list_requests tool lets the agent inspect all pending requests at a glance.',
+      body: 'The lead maintains protocol state in Maps keyed by requestId. Each inbox drain routes by type: plan_submit → approvalRequests, shutdown_ack → resolve shutdown. The LLM does not manage these Maps directly; list_requests exposes pending state so the agent can decide when to approve or wait. State lives in the process; messages are the transport.',
       code: {
         lang: 'typescript',
         snippet: `// Each turn, the lead drains its inbox and routes by message type:

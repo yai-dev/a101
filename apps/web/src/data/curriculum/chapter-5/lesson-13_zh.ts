@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const zh: LessonLocale = {
   title: 'Agent 团队系统',
   subtitle: '多 Agent，共享文件系统',
-  keyInsight: '当单个 Agent 无法完成时，通过异步邮箱委托给持久化队友',
-  description: '命名 Agent 各自运行在子进程中，通过 JSONL 收件箱文件通信。每个 Agent 有自己的对话历史，共享的只有文件系统。',
-  problem: '一个 Agent 一次只能做一件事。对于有并行工作流的大型项目，你需要多个 Agent 同时工作。但 Agent 不能共享内存——它们如何协调？',
+  keyInsight: '文件系统即消息总线——无需中间件，无需共享内存。Agent 通过向彼此的收件箱文件追加消息来协调。',
+  description: '多 Agent 系统，每个 Agent 独立进程运行。通信基于文件：JSONL 收件箱、发送即追加、读取即清空。架构可扩展，因为没有任何内存共享。',
+  problem: 'Agent 必须协作分工，却运行在彼此隔离的进程中，没有共享内存。它们如何通信？内存队列需要单一运行时；WebSocket 需要中间件。答案在于更底层的原语：持久化、进程无关的邮箱。',
   sections: [
     {
       title: '邮箱机制',
@@ -29,18 +29,10 @@ for (const msg of inbox) {
     {
       callout: {
         type: 'info',
-        text: 'Agent 之间不共享内存。"告诉"一个 Agent 某事意味着向其收件箱文件写入内容。如果文件缺失或为空，该 Agent 没有任何消息。',
+        text: '文件系统即消息总线。无 broker、无共享运行时——只追加、只消费。Agent 可独立启停；消息在重启后依然存在。',
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 工具系统（基准）',
-    rows: [
-      { component: 'Agent 数量', before: '1', after: 'lead + N 队员（子进程）' },
-      { component: '通信', before: '无', after: '基于文件的 JSONL 邮箱' },
-      { component: '协调', before: '无', after: 'lead 通过 deliver() 分配任务' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 13',
     prompts: [
@@ -52,7 +44,7 @@ for (const msg of inbox) {
   implementationSteps: [
     {
       title: '基于文件的 Agent 邮箱',
-      body: '每个 Agent 有一个 JSONL 收件箱文件。追加一行 JSON 即发送消息；读取并清空文件即消费消息。文件系统就是消息总线——进程间无共享内存，无共享对象。',
+      body: '为何用文件而非 WebSocket 或内存队列？Agent 运行在独立进程中——常被 spawn、常短生命周期。基于文件的收件箱在进程重启后仍存在，无需 broker，跨语言、跨运行时通用。JSONL（每行一个 JSON）提供结构化消息且无需解析整块数据；追加写入在 POSIX 上是原子的。',
       code: {
         lang: 'typescript',
         snippet: `class Mailbox {
@@ -83,7 +75,7 @@ for (const msg of inbox) {
     },
     {
       title: '生成队友子进程',
-      body: 'Crew.hire() 为每个队员生成一个子进程，并将其记录到团队配置文件中。每个子进程以环境变量（__TEAMMATE_NAME、__TEAMMATE_ROLE、__TEAMMATE_PROMPT、__TEAMMATE_INBOX）重新运行同一文件，触发队友 Agent 循环。',
+      body: '每个队员在独立进程中运行——隔离是设计目标。Crew.hire() 启动子进程，子进程以环境变量（__TEAMMATE_NAME、__TEAMMATE_ROLE 等）重新执行同一脚本，从而启动队友循环。团队配置文件是共享注册表：lead 通过读取它发现成员，而非进程内引用。',
       code: {
         lang: 'typescript',
         snippet: `class Crew {
@@ -112,7 +104,7 @@ for (const msg of inbox) {
     },
     {
       title: 'Lead 的通信工具集',
-      body: 'Lead 需要发送单条消息、读取回复和向所有人广播。三个工具覆盖这些场景，让 HANDLERS 专注于协调逻辑，而非实现细节。',
+      body: 'Lead 通过工具协调，而非直接调用。send_message、read_inbox、broadcast 封装了邮箱——LLM 只需理解「让 X 做 Y」，不必知道 JSONL 或文件路径。这样 agent 循环保持通用；只有工具实现是团队感知的。',
       code: {
         lang: 'typescript',
         snippet: `hire_teammate:  ({ name, role, prompt })       => crew.hire(name as string, role as string, prompt as string),
@@ -129,7 +121,7 @@ broadcast:      async ({ content }) => {
     },
     {
       title: '每次决策前读取收件箱',
-      body: '在每次循环迭代开始时消费收件箱，意味着 lead 在调用 LLM 前始终掌握队员的最新汇报。lead 忙于自己工具时到达的消息，会作为上下文出现在下一个推理步骤中。',
+      body: '为何轮询（每轮 drain）而非事件驱动？Agent 循环本质上是回合制——调用 LLM、获取工具、执行、重复。没有可中断的事件循环。在循环开始时 drain 会把所有待处理消息批量纳入下一推理步骤；lead 不会漏掉汇报，因为它总是在决策前读取。',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {

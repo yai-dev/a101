@@ -9,13 +9,13 @@ export const chapter6: Chapter = {
     title: 'Isolation',
     subtitle: 'Secure execution boundaries for agents',
     description:
-      'Coming soon — replace the bare bash tool with Docker-backed execution. Each command runs in a fresh container with network isolation and resource limits, separating agent code from the host system entirely.',
+      'Coming soon — replace bare bash with Docker-backed execution. Each command runs in a fresh container: kernel-enforced isolation, resource limits, optional network policy. The agent cannot escape; the host stays clean.',
   },
   zh: {
     title: '隔离',
     subtitle: 'Agent 的安全执行边界',
     description:
-      '即将上线——用 Docker 执行器替代裸 bash 工具。每条命令在独立容器中运行，具备网络隔离和资源限制，彻底分离 Agent 代码与宿主系统。',
+      '即将上线——用 Docker 执行器替代裸 bash。每条命令在全新容器中运行：内核级隔离、资源限制、可选网络策略。Agent 无法逃逸；宿主保持干净。',
   },
   lessons: [
     {

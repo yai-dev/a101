@@ -5,13 +5,13 @@ export const en: LessonLocale = {
   subtitle: 'Load expert knowledge on demand',
   keyInsight: 'Inject knowledge as tool_result when needed, not upfront in the system prompt',
   description: 'Skills are Markdown files in a skills/ directory. The system prompt lists their names; the full content is injected only when the agent explicitly loads a skill.',
-  problem: 'You can\'t put all expert instructions in the system prompt — it costs tokens on every call, even when unused. But without the instructions, the agent performs poorly on specialized tasks. You need a way to make knowledge available without always paying for it.',
+  problem: 'Hard-coding expert instructions in the system prompt does not scale. Each skill adds hundreds of tokens — paid on every call, even when the task never needs it. Yet without that knowledge, the agent flounders on specialized work. The fix: keep a lightweight registry in the prompt; inject full content only when the agent explicitly loads a skill.',
   sections: [
     {
       title: 'Two layers',
       list: [
-        'Layer 1 (always on): registry.describe() adds one line per skill to the system prompt, roughly 100 tokens total.',
-        'Layer 2 (on demand): load_skill injects the full SKILL.md body as a tool result when the agent needs it.',
+        'Layer 1 (always on): registry.describe() adds one line per skill to the system prompt — ~100 tokens total, not per skill.',
+        'Layer 2 (on demand): load_skill injects the full SKILL.md body as a tool result when the agent explicitly requests it.',
       ],
     },
     {
@@ -35,14 +35,6 @@ Steps:
       },
     },
   ],
-  whatChanged: {
-    from: '2.2 Sub-Agent',
-    rows: [
-      { component: 'Tools', before: '6', after: '7 (+load_skill)' },
-      { component: 'Knowledge delivery', before: 'all in system prompt', after: 'two-layer: summary + on-demand full content' },
-      { component: 'Token cost', before: 'fixed (all instructions always)', after: 'variable (load only what\'s needed)' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 7',
     prompts: [
@@ -54,7 +46,7 @@ Steps:
   implementationSteps: [
     {
       title: 'A two-layer knowledge store',
-      body: 'Skills live in Markdown files on disk. The registry loads only the names and one-line descriptions into memory at startup — the expensive full content stays on disk until explicitly requested.',
+      body: 'Why file-based? Skills are Markdown — human-editable, versionable, no database. The registry scans at startup and keeps only names + descriptions in memory. Full bodies stay on disk; they are read only when load_skill is called. Token cost scales with actual usage, not skill count.',
       code: {
         lang: 'typescript',
         snippet: `interface SkillMeta { name: string; description: string; tags?: string }
@@ -88,7 +80,7 @@ class SkillRegistry {
     },
     {
       title: 'Parsing skill metadata',
-      body: 'A YAML-like frontmatter block at the top of each SKILL.md holds the name and description. The scanner reads every subdirectory, parses the frontmatter with a regex, and registers only entries that have both required fields.',
+      body: 'Each SKILL.md has a YAML-like frontmatter block (name, description). The scanner walks subdirectories, parses with a regex (no YAML dependency), and registers only entries with both fields. rest.join(\':\') handles values containing colons (e.g. URLs).',
       code: {
         lang: 'typescript',
         snippet: `const match = raw.match(/^---\\n([\\s\\S]*?)\\n---\\n([\\s\\S]*)$/)
@@ -108,7 +100,7 @@ if (meta.name && meta.description) {
     },
     {
       title: 'Two-tier delivery',
-      body: 'describe() generates the compact registry listing that goes into the system prompt — roughly 100 tokens per skill. load() injects the full skill body as a tool result only when the model asks for it, keeping idle token cost near zero.',
+      body: 'describe() produces a compact listing for the system prompt — one line per skill, ~100 tokens total. load() returns the full body as a tool result only when the model calls load_skill. Idle cost stays near zero; the model pays for knowledge only when it pulls it.',
       code: {
         lang: 'typescript',
         snippet: `// Layer 1: only names + descriptions — goes in system prompt (~100 tokens per skill)
@@ -131,7 +123,7 @@ load(name: string): string {
     },
     {
       title: 'Wiring the registry into the agent',
-      body: 'Scanning the skills directory at startup builds the registry. The system prompt includes the compact listing. The load_skill tool handler calls registry.load() — the two layers are now connected and the agent can pull knowledge on demand.',
+      body: 'Startup: scan the skills directory, build the registry. System prompt: include registry.describe(). Tool handler: load_skill calls registry.load(). The two layers connect; the agent sees the menu in the prompt and pulls full content via tool calls. No upfront token burn.',
       code: {
         lang: 'typescript',
         snippet: `const registry = new SkillRegistry()

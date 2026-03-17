@@ -5,11 +5,11 @@ export const zh: LessonLocale = {
   subtitle: '完成后继续追加',
   keyInsight: '所有轮次共享一个 messages 数组——Agent 记得所有之前的轮次',
   description: '外层循环让你在 Agent 回复后继续追加任务。所有轮次共享同一消息历史，Agent 不会忘记之前的内容。',
-  problem: '内层循环退出、Agent 回复后，程序结束，所有上下文消失。如果你想追问或分配相关任务，就不得不重新开始——而 Agent 对刚才发生的事毫无记忆。',
+  problem: 'Agent 刚写好一个计算器。你想加 sqrt、写测试、再问现在有哪些函数。1.3 里每个都要重启进程——新运行、空历史、零记忆。追加机制把内层循环包起来：Agent 完成后问「追加？」，你回复就注入同一 messages 数组再跑一轮。同一上下文，新任务。',
   sections: [
     {
       title: '外层循环',
-      body: '在 1.3 中，内层循环退出后程序结束。在 1.4 中，Agent 回复后我们询问"追加？"，如果用户回应就重新启动。整个对话——每次工具调用、每个结果——都跨轮次保留在 messages 数组中。',
+      body: '1.3：内层循环退出 → 程序结束。1.4：内层循环退出 → 打印回复 → promptFollowUp() → 若用户输入则 push 到 messages 并重新进入内层循环。messages 数组从不重置。设计：与聊天 UI 同构——每次「发送」是一次外层迭代；完整历史让模型像有记忆。',
     },
     {
       code: {
@@ -26,9 +26,9 @@ export const zh: LessonLocale = {
     {
       title: '关键点',
       list: [
-        '追加消息添加到同一个 messages 数组——Agent 能看到完整历史。',
-        '输入 q 或直接按回车退出外层循环。',
-        '1.3 中的引导队列在内层循环中仍然有效。',
+        '追加内容 append 到同一 messages 数组——不截断、不摘要。Agent 看到全部。',
+        'q 或空回车 → promptFollowUp 返回 [] → 外层循环退出。兼容 Ctrl+D 和管道输入。',
+        '1.3 的引导仍可用——任务中仍可重定向。追加是给 Agent 完成后的场景。',
       ],
     },
     {
@@ -38,14 +38,6 @@ export const zh: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '1.3 运行时引导',
-    rows: [
-      { component: '会话长度', before: '单次任务，回复后退出', after: '通过 promptFollowUp() 多轮对话' },
-      { component: '记忆', before: '各次运行之间无记忆', after: '所有轮次共享完整 messages[]' },
-      { component: '退出', before: '完成后自动退出', after: '用户输入 q 或空回车' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 4',
     prompts: [
@@ -58,7 +50,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '追问提示符',
-      body: 'Agent 完成后，询问用户是否继续。该函数处理所有边界情况——stdin 已关闭、输入为空、退出信号"q"——返回追问消息或空数组表示结束。',
+      body: 'promptFollowUp 阻塞直到用户输入一行。边界：stdin 已关闭（管道、Ctrl+D）→ 立即返回 []，不挂起。空或 "q" → 返回 []。否则包装为 [{ role: "user", content }]。用 once("line") 和 once("close") 配合 removeAllListeners 避免两者同时触发时的重复 resolve。',
       code: {
         lang: 'typescript',
         snippet: `async function promptFollowUp(stdinClosed: boolean): Promise<Anthropic.MessageParam[]> {
@@ -79,7 +71,7 @@ export const zh: LessonLocale = {
     },
     {
       title: '拥抱连续性的系统提示词',
-      body: '模型应该知道自己处于多轮会话中，而不是一次性交互。系统提示词中的一句话改变了它对后续请求的推理方式。',
+      body: '不加这句，模型可能把追加当成无关或冗余。「完成后你可能收到追加请求——视为同一会话的延续。」一句话改变推理：模型会预期上下文延续，并引用之前的工作。',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a coding agent at \${WORKDIR}. Use tools to complete tasks.
@@ -88,7 +80,7 @@ After finishing, you may receive follow-up requests — treat them as continuati
     },
     {
       title: '外层对话循环',
-      body: '内层工具执行循环退出后，外层循环询问是否继续。用户回复时，消息追加到同一历史中，内层循环再次运行——相同的上下文，新的任务。',
+      body: '流程：内层循环退出 → 打印最后一条 assistant 消息 → promptFollowUp → 若 [] 则 break；否则 push 到 messages，drain steering（捕获提示期间可能输入的内容），重新进入内层循环。prompt 后的 drain 很重要——用户可能在等待时输入。',
       code: {
         lang: 'typescript',
         snippet: `while (true) {
@@ -109,7 +101,7 @@ After finishing, you may receive follow-up requests — treat them as continuati
     },
     {
       title: '跨轮次的共享消息历史',
-      body: '将同一个数组传给每次 agentLoop 调用就是赋予 Agent 记忆的方式。每轮追加，从不重置。Agent 无需被重新告知即可引用任何之前的交互。',
+      body: 'history 数组只创建一次，传入 agentLoop，原地修改。每轮——初始任务、追加、引导——都 append。不摘要、不滑动窗口。取舍：上下文会增长；超长会话需要截断。对典型用法，完整历史是合理默认。',
       code: {
         lang: 'typescript',
         snippet: `// All turns share the same messages array — the agent remembers the full conversation.

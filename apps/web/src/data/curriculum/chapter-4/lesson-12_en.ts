@@ -7,7 +7,7 @@ export const en: LessonLocale = {
   description:
     'When the LLM returns multiple tool_use blocks in one response, execute them in parallel with Promise.allSettled. Each tool runs concurrently; a failed tool returns an error string without blocking the rest.',
   problem:
-    'The default for-await loop runs tools sequentially. If the model requests three read_file calls, they execute one after another. Total time = sum of each. With independent tools, parallel execution cuts latency and partial failures should not discard successful results.',
+    'Serial tool execution wastes time when tools are independent. The model returns multiple tool_use blocks in one response — three read_file calls, for example. A for-await loop runs them one after another; total time is the sum of each. When tools do not depend on each other, running them in parallel cuts latency. And when one fails, the rest should still deliver their results.',
   sections: [
     {
       title: 'Promise.allSettled vs Promise.all',
@@ -15,6 +15,7 @@ export const en: LessonLocale = {
         'Promise.all: one rejection aborts the whole batch; you lose all results.',
         'Promise.allSettled: each outcome is fulfilled or rejected; you get every result and can pass errors to the LLM.',
       ],
+      body: 'Why Promise.allSettled over Promise.all? With parallel tools, one failure (e.g., file not found) should not discard successful results from the others. allSettled returns every outcome; you map rejections to error strings and pass them to the LLM so it can decide how to recover.',
     },
     {
       title: 'Parallel tool dispatch',
@@ -41,13 +42,6 @@ const results = settled.map((outcome, i) => ({
       },
     },
   ],
-  whatChanged: {
-    from: '4.1 Background Tasks',
-    rows: [
-      { component: 'Tool dispatch', before: 'sequential (for-await)', after: 'parallel (Promise.allSettled)' },
-      { component: 'Failure handling', before: 'first error stops loop', after: 'each tool result returned; errors as content' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 12',
     prompts: [
@@ -59,7 +53,7 @@ const results = settled.map((outcome, i) => ({
   implementationSteps: [
     {
       title: 'Filter tool_use blocks',
-      body: 'Extract only tool_use blocks from the response content. The type guard ensures TypeScript knows each block has name, id, and input.',
+      body: 'The response content can mix text and tool_use blocks. Filter to tool_use only — those are the ones we execute. The type guard narrows the type so TypeScript knows each block has name, id, and input.',
       code: {
         lang: 'typescript',
         snippet: `const toolBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')`,
@@ -67,7 +61,7 @@ const results = settled.map((outcome, i) => ({
     },
     {
       title: 'Dispatch in parallel',
-      body: 'Map each block to its handler call. No await inside — all promises start immediately. Promise.allSettled waits for every one to settle (fulfill or reject).',
+      body: 'The key: no await inside the map. Each tool.run() returns a promise; all start immediately. Promise.allSettled waits for every one to settle. Serial would await each in a loop; parallel fires all at once and waits once.',
       code: {
         lang: 'typescript',
         snippet: `const settled = await Promise.allSettled(
@@ -80,7 +74,7 @@ const results = settled.map((outcome, i) => ({
     },
     {
       title: 'Map outcomes to tool_result',
-      body: 'Each settled outcome is either { status: "fulfilled", value } or { status: "rejected", reason }. Convert to tool_result format; errors become content strings so the LLM can decide how to recover.',
+      body: 'Design choice: treat errors as content, not exceptions. Each settled outcome maps to a tool_result — fulfilled values go through, rejected reasons become error strings. The LLM sees the error in context and can retry, skip, or adapt. No silent drops.',
       code: {
         lang: 'typescript',
         snippet: `const results = settled.map((outcome, i) => ({

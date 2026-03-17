@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Worktree & Task Isolation',
   subtitle: 'One git branch per task',
-  keyInsight: 'Each agent works in its own directory — tasks manage goals, worktrees manage directories, bound by ID',
-  description: 'Each task gets its own git worktree — an isolated directory on a separate branch. Sandbox manages worktree lifecycle; AuditLog records every event so you can trace what happened.',
-  problem: 'Multiple agents working in the same directory will overwrite each other\'s changes, corrupt shared state, or produce non-deterministic results. Without isolation, parallel agent work is unsafe.',
+  keyInsight: 'Tasks define what to do; worktrees define where. One worktree per task — the filesystem enforces isolation, not agent discipline.',
+  description: 'Scenario: multiple agents, parallel tasks, one repo. Solution: git worktree per task. Each agent gets a dedicated directory on its own branch. Sandbox manages create/drop; AuditLog records lifecycle for traceability.',
+  problem: 'Agents sharing one filesystem create conflicts: one edits src/utils.ts while another refactors it; merge hell, lost work, or non-deterministic builds. The scenario: parallel tasks, each needing its own working copy. The solution: one git worktree per task — isolated directories, isolated branches.',
   sections: [
     {
       title: 'Sandbox operations',
@@ -27,19 +27,10 @@ export const en: LessonLocale = {
     {
       callout: {
         type: 'info',
-        text: 'This is the final building block. Persistent tasks (2.4) + autonomous claiming (5.3) + isolated branches (5.4) = a complete pipeline where agents work in parallel without stepping on each other.',
+        text: 'The pipeline: persistent tasks (2.4) define work; autonomous agents (5.3) claim it; worktrees (5.4) give each task its own sandbox. Agents never touch the same files — isolation is structural, not cooperative.',
       },
     },
   ],
-  whatChanged: {
-    from: '5.3 Autonomous Agents',
-    rows: [
-      { component: 'Workspace', before: 'shared directory', after: 'git worktree per task' },
-      { component: 'Conflict risk', before: 'high (shared files)', after: 'zero (separate branches)' },
-      { component: 'Audit trail', before: 'none', after: 'append-only AuditLog JSONL' },
-      { component: 'Cleanup', before: 'manual', after: 'Sandbox.drop() on completion' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 16',
     prompts: [
@@ -51,7 +42,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'An append-only audit log',
-      body: 'Every worktree lifecycle event — created, removed, failed — is written as a JSON line to a shared events file. The log is append-only by design: it records what happened without overwriting the past. Agents can query recent events to understand system state.',
+      body: 'Why append-only? Immutability. You never correct or delete past events — you only add. The log becomes a replayable history: which worktree was created for which task, when it was dropped. Debugging and auditing rely on this; agents can query recent events to reason about system state.',
       code: {
         lang: 'typescript',
         snippet: `class AuditLog {
@@ -73,7 +64,7 @@ export const en: LessonLocale = {
     },
     {
       title: 'A git worktree per task',
-      body: 'Git worktrees let multiple checkouts of the same repository coexist in different directories, each on its own branch. Creating one per task means parallel agents never touch the same files — isolation is enforced by the filesystem, not by cooperation.',
+      body: 'Git worktrees are first-class: multiple checkouts, one repo, each on its own branch in its own directory. One per task means each agent has a private workspace. No coordination needed — the filesystem layout guarantees isolation. Changes in worktree A never affect worktree B until merged.',
       code: {
         lang: 'typescript',
         snippet: `async create(name: string, taskId?: number, baseRef = 'HEAD'): Promise<string> {
@@ -96,7 +87,7 @@ export const en: LessonLocale = {
     },
     {
       title: 'Worktree-to-task linkage',
-      body: 'Traceability runs one way: worktree \u2192 task. The WtEntry stores an optional taskId, recorded when Sandbox.create() is called. Given any worktree you can find its task; listing active worktrees shows which tasks have isolated branches. The Task interface itself has no worktree field \u2014 it stays generic. Cleanup also flows from worktree to task: Sandbox.drop() can optionally mark the linked task as completed.',
+      body: 'Traceability is one-way: worktree knows its task, task does not know its worktree. WtEntry stores taskId at create time. This keeps Task generic (no worktree field) while allowing "which task owns this directory?" queries. Cleanup flows from worktree: drop the worktree, optionally close the task. The worktree is the lifecycle owner.',
       code: {
         lang: 'typescript',
         snippet: `interface WtEntry {
@@ -117,7 +108,7 @@ entries.map(e => \`[\${e.status}] \${e.name} \u2192 \${e.branch}\${e.taskId ? \`
     },
     {
       title: 'Worktree tools for the agent',
-      body: 'The agent needs to create, use, and remove worktrees without touching git directly. A small set of tools wraps the Sandbox operations and ensures every action is recorded in the audit log, giving full observability over the agent\'s filesystem lifecycle.',
+      body: 'The agent reasons about tasks, not git commands. worktree_create, worktree_run, worktree_drop, worktree_list, worktree_events wrap Sandbox and AuditLog. Every action is logged; the agent can inspect recent events to understand what happened. Tools abstract git; the agent stays in task space.',
       code: {
         lang: 'typescript',
         snippet: `worktree_create:   ({ name, task_id, base_ref }) => sandbox.create(name as string, task_id as number | undefined, base_ref as string | undefined),

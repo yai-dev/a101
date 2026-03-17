@@ -5,7 +5,7 @@ export const en: LessonLocale = {
   subtitle: 'Start a slow command and keep working',
   keyInsight: 'Run slow operations in the background — the agent keeps thinking ahead',
   description: 'background_run returns a job ID immediately. The command runs in a spawned subprocess. Completed results are injected into the conversation before the next LLM call.',
-  problem: 'bash waits for a command to finish before the loop continues. A build or test run can take several minutes. During that time the agent is blocked, doing nothing. You need a way to fire a slow command and continue other work while it runs.',
+  problem: 'The agent blocks while waiting for slow operations. A build or test run can take minutes — the loop sits idle, the model cannot reason, and the user waits. The scenario: you need to start a long-running command and keep the agent working on other tasks until the result is ready.',
   sections: [
     {
       title: 'How results come back',
@@ -14,6 +14,7 @@ export const en: LessonLocale = {
         'JobQueue stores the result in a pending array.',
         'flush() is called before each LLM invocation: completed jobs are injected as context.',
       ],
+      body: 'Why subprocess instead of a worker thread? Subprocesses run in isolation — a crash or timeout in the command does not kill the main agent. The same script file is re-spawned with env vars; it exits after writing the result. No shared memory, no threading complexity.',
     },
     {
       title: 'Flush before LLM call',
@@ -34,14 +35,6 @@ if (ready.length) {
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 Tools (baseline)',
-    rows: [
-      { component: 'Tools', before: '4', after: '13 (all prior + background_run, job_status)' },
-      { component: 'Execution model', before: 'blocking (bash waits)', after: 'non-blocking spawned subprocesses' },
-      { component: 'Result delivery', before: 'immediate in-loop', after: 'flush() before next LLM call' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 11',
     prompts: [
@@ -53,7 +46,7 @@ if (ready.length) {
   implementationSteps: [
     {
       title: 'The subprocess entry point',
-      body: 'The same file runs as both the main agent and as a subprocess. At the top, handleJobSubprocess() checks process.env.__JOB_ID — if set, it runs the command, writes the result to a temp JSON file, and exits. The rest of the file never executes in the subprocess.',
+      body: 'Design choice: one file, two modes. The main agent spawns itself with __JOB_ID set; the child hits handleJobSubprocess(), runs the command, writes the result, and exits. No separate worker script — the agent is its own worker. Same runtime, same dependencies, same environment.',
       code: {
         lang: 'typescript',
         snippet: `// Subprocess entry point — the same file is re-spawned as a child process
@@ -79,7 +72,7 @@ export async function handleJobSubprocess(): Promise<void> {
     },
     {
       title: 'The job queue',
-      body: 'The queue bridges spawned subprocesses and the main agent loop. Each enqueue call spawns a child process via spawn() with env vars (__JOB_ID, __JOB_CMD, __JOB_OUT), then polls the output file every 500ms. When the file appears, the result is read, buffered, and the temp file is cleaned up.',
+      body: 'The queue decouples subprocess execution from the main loop. enqueue spawns and returns immediately. Polling the output file (every 500ms) avoids blocking — the child writes when done, the main loop picks up results when flush() runs. No shared memory; the temp file is the communication channel.',
       code: {
         lang: 'typescript',
         snippet: `class JobQueue extends EventEmitter {
@@ -118,7 +111,7 @@ export async function handleJobSubprocess(): Promise<void> {
     },
     {
       title: 'Flushing results into the conversation',
-      body: 'flush() atomically drains the pending buffer. The agent loop calls it before each LLM invocation — completed results are wrapped as user messages so the model sees them as context in its next reasoning step.',
+      body: 'Why flush before each LLM call? So the model sees completed jobs as context in its next turn — not after a delay. The agent can start a job, do other work, then on the next iteration get the result. Results are injected as user messages; the model acknowledges and continues.',
       code: {
         lang: 'typescript',
         snippet: `// Consume all buffered results — called before each LLM invocation
@@ -139,7 +132,7 @@ if (ready.length) {
     },
     {
       title: 'The agent tools',
-      body: 'Two tools give the LLM control over background jobs. background_run fires a command and returns the job ID immediately so the agent can move on. job_status lets it check back on any job by ID.',
+      body: 'Two tools give the LLM control: background_run fires and returns immediately (the agent can start multiple jobs in one turn); job_status lets it poll when it needs to know if a specific job is done. The model decides when to wait and when to move on.',
       code: {
         lang: 'typescript',
         snippet: `const backgroundRunTool: ToolDef = {

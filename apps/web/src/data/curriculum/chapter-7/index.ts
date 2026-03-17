@@ -11,13 +11,13 @@ export const chapter7: Chapter = {
     title: 'Extensions',
     subtitle: 'Beyond the core: browser automation and 24/7 assistant',
     description:
-      'Extend the agent with Playwright for browser automation and with an OpenClaw-style 24/7 AI assistant that stays on duty.',
+      'Extend the agent: Playwright for dynamic web interaction (SPAs, forms, screenshots) and an OpenClaw-style always-on assistant that polls for tasks and acts autonomously.',
   },
   zh: {
     title: '扩展',
     subtitle: '核心之外：浏览器自动化与 24 小时助手',
     description:
-      '用 Playwright 扩展 Agent 的浏览器自动化能力，构建类似 OpenClaw 的 24 小时待命智能体助手。',
+      '扩展 Agent：Playwright 实现动态网页交互（SPA、表单、截图），以及类似 OpenClaw 的常驻助手——轮询任务、自主行动。',
   },
   lessons: [
     {

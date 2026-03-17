@@ -5,11 +5,11 @@ export const zh: LessonLocale = {
   subtitle: '一个循环，一个停止条件',
   keyInsight: '最小化 Agent 就是一个 while 循环，唯一出口：stop_reason !== "tool_use"',
   description: '把 Agent 精简到最小形态：一个 while 循环，不断调用 LLM、执行工具，直到模型说完成为止。',
-  problem: '语言模型能推理代码，但它碰不到真实世界——它无法读取文件、运行测试或检查错误。没有循环，你就得手动把每次工具结果粘贴回去。你自己成了循环。',
+  problem: 'Agent 到底是什么？语言模型只在文本里推理——读不了文件、跑不了测试、看不到结果。Agent 就是那座桥：调用模型、执行它要的、把结果喂回去、重复直到结束。没有这个循环，你就得自己粘贴结果——你成了循环。',
   sections: [
     {
       title: '这个循环',
-      body: '循环何时结束由模型控制，而非你。当 stop_reason 不是 tool_use 时——无论是 end_turn、max_tokens 还是其他——循环退出。每个工具结果作为 user 消息返回，让模型在决定下一步之前看到发生了什么。',
+      body: '退出条件由模型决定，不是你。stop_reason 只要不是 tool_use（end_turn、max_tokens 等），循环就结束。设计取舍：把工具结果当 user 消息，API 简单，模型在每次决策前都能看到完整的因果链。',
     },
     {
       code: {
@@ -26,9 +26,9 @@ export const zh: LessonLocale = {
     {
       title: '三件值得注意的事',
       list: [
-        '模型决定何时停止——stop_reason !== "tool_use" 是退出条件。',
-        '工具结果作为 user 消息返回。模型需要看到发生了什么。',
-        '循环不知道运行了什么工具。它只是分派模型要求的任何工具。',
+        '模型掌握停止权——stop_reason !== "tool_use" 是唯一退出条件。',
+        '工具结果当 user 消息——模型必须先看到结果才能决定下一步。',
+        '循环与工具解耦——只负责分派模型请求，不写死任何工具逻辑。',
       ],
     },
     {
@@ -50,7 +50,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '客户端与唯一工具',
-      body: 'Agent 需要一个与真实世界交互的通道。第一个版本只用一个 bash 工具——越简单越好，先搞懂循环再扩展。',
+      body: '架构选择：第一版只用 bash 一个工具。既能访问文件系统和进程，又让循环逻辑保持极简。后续加工具时，循环本身不用动。',
       code: {
         lang: 'typescript',
         snippet: `const client = new Anthropic({ ...(process.env.ANTHROPIC_BASE_URL ? { baseURL: process.env.ANTHROPIC_BASE_URL } : {}) })
@@ -68,7 +68,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: '安全的命令执行器',
-      body: 'LLM 无法直接执行 shell 命令，需要一个桥接层。runBash 把任何 shell 命令转换为 Promise<string>——包括错误——循环永远不必处理异常。',
+      body: '错误当值处理，不抛异常——runBash 返回 Error: ... 字符串。循环保持线性，模型能看到失败并重试或调整。常见坑：让异常冒泡会打断循环、丢失上下文。',
       code: {
         lang: 'typescript',
         snippet: `async function runBash(command: string): Promise<string> {
@@ -83,7 +83,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: 'Agent 循环',
-      body: '循环是核心思路：调用模型，执行它要求的操作，重复。唯一的退出条件是模型停止请求工具。调用了哪个工具、返回了什么——这些细节都在循环内部处理。',
+      body: '核心架构：调用模型 → 记录回复 → 若为 tool_use 则执行并推送结果 → 重复。循环在检查 stop_reason 前先记录 assistant 消息，保证最终回复一定在历史里。一次回复里的多个 tool_use 块会在一轮内处理完。',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {
@@ -107,7 +107,7 @@ const TOOLS: Anthropic.Tool[] = [{
     },
     {
       title: 'REPL 交互外壳',
-      body: '用 read-eval-print loop 包装 Agent，让你可以从 stdin 发送任务。history 数组跨轮次持久化，Agent 可以引用之前交互中发生的事情。',
+      body: 'REPL 复用同一个 history 数组，每轮往里追加。Agent 能看到之前的轮次，无需重新提示。设计：只打印最后一条消息里的 text 块，tool_use 块是内部结构，不展示。',
       code: {
         lang: 'typescript',
         snippet: `const history: Anthropic.MessageParam[] = []

@@ -5,14 +5,14 @@ export const en: LessonLocale = {
   subtitle: 'Tasks that survive restarts and track dependencies',
   keyInsight: 'A file-based task graph with ordering and dependencies — the coordination backbone for multi-agent work',
   description: 'Each task is a JSON file in .tasks/. Tasks persist across restarts and can block each other — completing a task automatically unblocks its dependents.',
-  problem: 'The todo tool in 2.1 lives in RAM — restart the agent and the plan is gone. For long-running work or multiple agents collaborating, you need tasks that persist to disk, can be handed off, and track which tasks depend on which.',
+  problem: 'Multiple agents need to coordinate without stepping on each other. The todo tool (2.1) lives in RAM — restart and the plan vanishes. Long-running work or multi-agent collaboration requires tasks that persist to disk, survive handoffs, and encode dependencies. A file-based task graph gives each agent a shared view of what is done, what is blocked, and what is available to claim.',
   sections: [
     {
       title: 'Dependency fields',
       list: [
         'blockedBy: this task cannot start until all listed task IDs are completed.',
-        'blocks: these task IDs depend on this task.',
-        'When a task is marked completed, it removes itself from every dependent\'s blockedBy list automatically.',
+        'blocks: these task IDs depend on this task (bidirectional link for cascade).',
+        'On completion: the task removes itself from every dependent\'s blockedBy — no external scheduler needed.',
       ],
     },
     {
@@ -32,15 +32,6 @@ export const en: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '2.1 ToDo',
-    rows: [
-      { component: 'Persistence', before: 'in-memory only', after: 'JSON files in .tasks/' },
-      { component: 'Dependencies', before: 'none', after: 'blockedBy / blocks fields' },
-      { component: 'Auto-unblock', before: 'none', after: 'completing a task unblocks dependents' },
-      { component: 'Multi-agent', before: 'single agent only', after: 'tasks can be shared between agents' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 8',
     prompts: [
@@ -52,7 +43,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'A file-based task board',
-      body: 'Storing each task as a JSON file makes the board persistent — restart the agent and the plan survives. Each file is independent, so multiple agents can read the board simultaneously without coordination.',
+      body: 'Why JSON files over SQLite? No database dependency; each task is a self-contained file. Multiple agents can read the board concurrently; per-file writes allow coarse-grained locking (e.g. rename-to-lock) without a central coordinator. Persistence: restart the agent, the plan survives. Handoff: any agent can pick up where another left off.',
       code: {
         lang: 'typescript',
         snippet: `interface Task {
@@ -83,7 +74,7 @@ class TaskStore {
     },
     {
       title: 'Cascading completion',
-      body: 'When a task completes, it should automatically unblock anything that was waiting for it. The unblock pass reads every task file, removes the completed ID from their blockedBy lists, and writes them back — no external scheduler needed.',
+      body: 'Completion triggers an unblock pass: read each task file, remove the completed ID from blockedBy, write back. The bidirectional blocks/blockedBy link ensures we know exactly which tasks to update. No external scheduler — the store itself propagates the change. Why not a queue? Because dependencies form a DAG; a simple file walk handles it.',
       code: {
         lang: 'typescript',
         snippet: `private async unblock(completedId: number): Promise<void> {
@@ -109,7 +100,7 @@ async update(id: number, status?: TaskStatus, ...): Promise<string> {
     },
     {
       title: 'Four task management tools',
-      body: 'The agent needs to create tasks, link dependencies, check status, and mark completion. Registering four simple tools covers the full lifecycle and gives the model a clean, stateless interface to the board.',
+      body: 'The agent needs create, read, list, and update. Four tools cover the full lifecycle. Each tool is stateless — the model passes IDs and params; the store handles persistence. This keeps the agent interface simple and the coordination logic in one place.',
       code: {
         lang: 'typescript',
         snippet: `task_create:   ({ subject, description })     => store.create(subject as string, description as string | undefined),
@@ -121,7 +112,7 @@ task_update:   ({ id, status, owner, add_blocked_by, add_blocks }) =>
     },
     {
       title: 'Bidirectional dependency linking',
-      body: 'A dependency has two sides: the blocked task knows who it is waiting for, and the blocking task knows who is waiting for it. Keeping both sides in sync during creation means the unblock cascade always has the right list to walk.',
+      body: 'blockedBy and blocks are two sides of the same edge. When add_blocks is used, we update both: the task\'s blocks array and each dependent\'s blockedBy. Why both? So the unblock cascade can walk from a completed task to its dependents without scanning the entire board. O(dependents) instead of O(all tasks).',
       code: {
         lang: 'typescript',
         snippet: `// When add_blocks is provided, bidirectional linking is set automatically

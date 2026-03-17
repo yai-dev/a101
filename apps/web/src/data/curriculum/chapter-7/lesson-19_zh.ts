@@ -3,11 +3,11 @@ import type { LessonLocale } from '../types'
 export const zh: LessonLocale = {
   title: '24 小时待命的智能体助手',
   subtitle: '构建类似 OpenClaw 的常驻智能助手',
-  keyInsight: '与一次性脚本不同，常驻 Agent 持续运行——轮询待办任务、主动执行，并通过你已有的渠道随时可达。',
+  keyInsight: '常驻意味着心跳循环：轮询、决策、行动。Agent 通过你已有的渠道（即时通讯、队列）可达，无需你主动启动。',
   description:
-    '构建类似 OpenClaw 的 AI 智能体助手：24 小时待命的智能帮手，本地运行，监听多通道（如即时通讯）的任务，并自主执行。可管理邮件、日历、文件和外部服务，无需你逐步触发。',
+    '构建类似 OpenClaw 的 24 小时助手：本地运行，从多通道（即时通讯、队列）轮询任务，自主执行。管理邮件、日历、文件和外部服务——何时行动由 Agent 决定，而非你。',
   problem:
-    '传统 Agent 按需运行——你启动它，它完成一个任务就退出。你需要一个常驻的助手：每隔 N 分钟检查待办、处理 incoming 消息、主动行动。就像拥有一个全天候工作的个人 AI 员工。',
+    '传统 Agent 是一次性的：你启动、它完成一个任务、退出。你需要一个常驻助手——每隔 N 分钟轮询待办、处理 incoming 消息、主动行动。转变在于：从「被调用时运行」到「持续运行并自主决定何时行动」。',
   sections: [
     {
       callout: {
@@ -28,7 +28,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '即将上线',
-      body: '本课尚未发布，敬请关注后续更新。',
+      body: '实现细节将在课程就绪时发布。架构思路：主循环 + setInterval 轮询，通道适配器（如 Telegram API）将任务推入队列，持久化存储用于跨会话的日志和知识。',
     },
   ],
 }

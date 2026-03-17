@@ -3,11 +3,11 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Browser Automation with Playwright',
   subtitle: 'Control Chromium via Playwright in the agent loop',
-  keyInsight: 'Playwright gives the agent a real browser — it can navigate, click, fill forms, and scrape dynamic content that curl cannot reach.',
+  keyInsight: 'A real browser unlocks dynamic content: JavaScript-rendered pages, form interactions, and visual feedback. The agent reasons over screenshots or DOM snapshots instead of raw HTML.',
   description:
-    'Add a browser tool backed by Playwright + Chromium. The agent launches a headless browser, navigates to URLs, interacts with the DOM, and returns screenshots or extracted content. Enables web scraping, form automation, and E2E-style flows.',
+    'Add a Playwright-backed browser tool. The agent launches headless Chromium, navigates, clicks, fills forms, and captures screenshots or DOM content. Enables scraping SPAs, form automation, and E2E-style flows that curl cannot achieve.',
   problem:
-    'bash and curl only see static HTML. Modern SPAs render content via JavaScript; APIs may require cookies or session state. The agent needs a way to drive a real browser — click buttons, wait for elements, capture screenshots — to work with dynamic web apps.',
+    'bash and curl see only static HTML. Modern SPAs render via JavaScript; many APIs need cookies or session state. The agent cannot interact with dynamic UIs — click, fill, wait for elements — without a real browser. Playwright provides that: headless Chromium, full DOM access, screenshots.',
   sections: [
     {
       callout: {
@@ -18,9 +18,9 @@ export const en: LessonLocale = {
     {
       title: 'What this lesson will cover',
       list: [
-        'Wrapping Playwright browser in a tool: navigate, click, fill, screenshot.',
-        'Passing page content or screenshot back to the LLM for reasoning.',
-        'Handling async page loads and element visibility.',
+        'Wrapping Playwright in a tool: navigate, click, fill, screenshot.',
+        'Returning page content or screenshots to the LLM for reasoning.',
+        'Handling async loads and element visibility (waitForSelector, etc.).',
         'Resource cleanup: closing browser contexts after each command or session.',
       ],
     },
@@ -28,7 +28,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'Coming soon',
-      body: 'This lesson has not been published yet. Check back for updates.',
+      body: 'Implementation details will be published when this lesson is ready. The architecture: a browser tool that launches Chromium via Playwright, runs user-specified actions (navigate, click, fill), and returns DOM text or screenshot bytes for the LLM to reason over.',
     },
   ],
 }

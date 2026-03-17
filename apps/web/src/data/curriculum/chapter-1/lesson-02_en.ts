@@ -3,13 +3,13 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Tools System',
   subtitle: 'More tools, same loop',
-  keyInsight: 'The loop stays the same — you only grow the dispatch map',
-  description: 'Add three file tools alongside bash — four tools total. The loop stays identical — only the tool definitions and a dispatch map change.',
-  problem: 'With one tool, the loop could hard-code the handler. With four tools, you need a way to route each tool call to the right function without rewriting the loop. If you add a tool and also change the loop, you\'ve created a maintenance problem.',
+  keyInsight: 'The loop stays the same — you only add entries to the tool registry',
+  description: 'Add three file tools alongside bash — four tools total. The loop stays identical — only the tool definitions and a tool registry change.',
+  problem: 'Lesson 1.1 gave the agent only bash — it can read or edit files, but only by spawning cat or sed. That works, but it\'s noisy, slow, and loses structure. You want read_file, write_file, edit_file. The loop from 1.1 doesn\'t care which tool ran; the missing piece is a tool registry that routes by name without touching the loop.',
   sections: [
     {
-      title: 'The dispatch pattern',
-      body: 'A plain Record<string, handler> maps tool names to functions. The loop reads HANDLERS[block.name] and calls whatever it finds. Adding a new tool means adding one entry to the map — nothing else changes.',
+      title: 'The tool registry',
+      body: 'HANDLERS is a tool registry: Record<string, handler> maps tool names to async functions. The loop does HANDLERS[block.name](block.input) — no switch, no if/else. Adding a tool means adding one registry entry; the loop never changes. Unknown tool names return a string error so the model can self-correct.',
     },
     {
       code: {
@@ -27,10 +27,10 @@ const result = await HANDLERS[block.name](block.input)`,
     {
       title: 'What changed vs 1.1',
       list: [
-        'Added read_file, write_file, edit_file tool definitions.',
-        'HANDLERS map routes tool name → function. The loop reads HANDLERS[block.name].',
-        'safePath() checks that file paths stay inside the workspace directory.',
-        'The loop body is identical to 1.1.',
+        'Three new tools: read_file, write_file, edit_file — each with input_schema for the model.',
+        'HANDLERS registry: tool name → handler function. Loop unchanged — it just looks up and calls.',
+        'safePath() enforces workspace boundary — blocks ../../../etc/passwd-style escapes.',
+        'Loop body identical — the delta is entirely outside the loop.',
       ],
     },
     {
@@ -40,14 +40,6 @@ const result = await HANDLERS[block.name](block.input)`,
       },
     },
   ],
-  whatChanged: {
-    from: '1.1 Core Loop',
-    rows: [
-      { component: 'Tools', before: '1 (bash only)', after: '4 (bash, read, write, edit)' },
-      { component: 'Loop body', before: 'hard-coded handler', after: 'HANDLERS[name](input)' },
-      { component: 'Safety', before: 'none', after: 'safePath() boundary check' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 2',
     prompts: [
@@ -60,7 +52,7 @@ const result = await HANDLERS[block.name](block.input)`,
   implementationSteps: [
     {
       title: 'A workspace boundary',
-      body: 'Without constraints, the agent could read or overwrite any file on the system. A path resolver that rejects anything outside the working directory is the minimum security boundary every file-capable agent needs.',
+      body: 'File tools need a sandbox. safePath resolves relative paths against WORKDIR and throws if the result escapes it. Every file operation goes through it — no bypass. This is the minimum boundary; production agents often add allowlists or deny patterns.',
       code: {
         lang: 'typescript',
         snippet: `function safePath(p: string): string {
@@ -72,7 +64,7 @@ const result = await HANDLERS[block.name](block.input)`,
     },
     {
       title: 'Three file operations',
-      body: 'Reading, writing, and editing are the three fundamental ways an agent modifies the filesystem. Each wraps a Node.js fs operation with the workspace boundary check and returns a plain string — making tool results safe to pass back to the model.',
+      body: 'read_file: truncate by lines or bytes to avoid context overflow; tell the model when more exists. write_file: mkdir -p parent dirs, overwrite atomically. edit_file: search-and-replace, fail if oldText not found — never partial-write. All return strings; errors as Error: ... so the model sees them.',
       code: {
         lang: 'typescript',
         snippet: `async function runRead(path: string, limit?: number): Promise<string> {
@@ -112,8 +104,8 @@ async function runEdit(path: string, oldText: string, newText: string): Promise<
       },
     },
     {
-      title: 'The tool dispatch map',
-      body: 'A plain object mapping tool names to handler functions is all you need to scale from one tool to many. The loop looks up the handler by name and calls it — no conditionals, no switch statements.',
+      title: 'The tool registry',
+      body: 'HANDLERS is the extension point — a tool registry. New tool = one new TOOLS definition + one new HANDLERS entry. The loop never branches on tool name — it stays O(1) lookup. TypeScript casts on input are a pragmatic trade-off; a schema validator would be stricter but adds runtime cost.',
       code: {
         lang: 'typescript',
         snippet: `// HANDLERS maps tool name → function — the loop never needs to know which tools exist
@@ -127,8 +119,8 @@ const HANDLERS: Record<string, (input: Record<string, unknown>) => Promise<strin
       },
     },
     {
-      title: 'The loop with dispatch',
-      body: 'Plugging the dispatch map into the loop is a one-line change. The loop no longer cares which tool was called — it just looks up the name, calls the handler, and collects the result.',
+      title: 'The loop using the registry',
+      body: 'Replace the hard-coded runBash call with handler = HANDLERS[block.name]. If missing, return Unknown tool: ... — the model gets feedback and can retry with a different tool. The loop stays generic; all tool-specific logic lives in the registry.',
       code: {
         lang: 'typescript',
         snippet: `for (const block of response.content) {

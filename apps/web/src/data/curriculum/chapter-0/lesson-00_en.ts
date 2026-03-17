@@ -3,27 +3,27 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Environment Setup',
   subtitle: 'Get everything running before lesson one',
-  keyInsight: 'Five minutes of setup now saves you hours of debugging later',
-  description: 'Install the required tools, clone the repository, configure your Anthropic API key, and verify everything works before starting the first lesson.',
-  problem: 'Nothing is more frustrating than stopping mid-lesson to debug a missing dependency or a misconfigured environment. This setup guide walks you through everything you need so the first lesson runs on the first try.',
+  keyInsight: 'Five minutes of setup now means zero interruptions later.',
+  description: 'Clone the repo, install dependencies, drop in your API key, and confirm it all works — then you never think about setup again.',
+  problem: 'Every lesson in this course runs a real TypeScript agent that calls the Anthropic API. Before you can do that, you need three things on your machine: a Node.js runtime, the pnpm package manager, and a valid API key. This page walks through each one.',
   sections: [
     {
-      title: 'What you need',
+      title: 'Prerequisites',
       list: [
-        'Node.js 22 or later — the runtime for all agent scripts',
-        'pnpm 9 or later — the package manager used in this monorepo',
-        'An Anthropic API key — create one at console.anthropic.com',
-        'Git — to clone the repository',
+        'Node.js 22+ — runtime for every agent script',
+        'pnpm 9+ — the monorepo package manager',
+        'Anthropic API key — get one at console.anthropic.com',
+        'Git — to clone the repo',
       ],
     },
     {
-      title: 'Workspace structure',
-      body: 'The repository is a pnpm monorepo. apps/agent/ contains all the TypeScript agent source files you\'ll run with pnpm lesson. apps/web/ is the course website (Next.js). You only need to touch apps/agent/ during the course.',
+      title: 'Repo layout',
+      body: 'This is a pnpm monorepo. apps/agent/ holds the TypeScript agent scripts you run with pnpm lesson — one file per lesson. apps/web/ is the course site (Next.js). During the course you only touch apps/agent/.',
     },
     {
       callout: {
         type: 'tip',
-        text: 'If you already have Node.js and pnpm installed, you can skip straight to step 2. Run node --version and pnpm --version to check.',
+        text: 'Already have Node.js and pnpm? Skip to step 2. Quick check: node --version and pnpm --version.',
       },
     },
   ],
@@ -37,7 +37,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'Install Node.js and pnpm',
-      body: 'Install Node.js 22+ from nodejs.org or use a version manager like nvm or fnm. Then install pnpm globally. Verify both are available in your terminal.',
+      body: 'Grab Node.js 22+ from nodejs.org (or use nvm / fnm if you manage multiple versions). Then install pnpm globally. Both commands should work in any terminal after this.',
       code: {
         lang: 'bash',
         snippet: `# Install pnpm (if not already installed)
@@ -49,8 +49,8 @@ pnpm --version   # should print 9.x.x or higher`,
       },
     },
     {
-      title: 'Clone the repository and install dependencies',
-      body: 'Clone the a101 repository and run pnpm install at the root. pnpm workspaces will install dependencies for all packages in the monorepo at once.',
+      title: 'Clone and install',
+      body: 'Clone the repo and run pnpm install at the root — workspaces take care of every sub-package in one shot.',
       code: {
         lang: 'bash',
         snippet: `git clone https://github.com/yai-dev/a101.git
@@ -59,8 +59,8 @@ pnpm install`,
       },
     },
     {
-      title: 'Configure your Anthropic API key',
-      body: 'Create a .env file in the apps/agent/ directory and add your Anthropic API key. Optionally set MODEL_ID to use a different model, or ANTHROPIC_BASE_URL to point to a proxy.',
+      title: 'Add your API key',
+      body: 'Copy the example env file and paste your Anthropic key. MODEL_ID and ANTHROPIC_BASE_URL are optional — useful if you want a different model or route through a proxy.',
       code: {
         lang: 'bash',
         snippet: `# Create the env file
@@ -75,8 +75,8 @@ cp apps/agent/.env.example apps/agent/.env
       },
     },
     {
-      title: 'Run lesson 1.1',
-      body: 'Test your setup by running the first agent lesson.',
+      title: 'Verify: run lesson 1',
+      body: 'If this prints a prompt and responds to your input, you are good to go.',
       code: {
         lang: 'bash',
         snippet: `pnpm lesson 1`,
@@ -84,7 +84,7 @@ cp apps/agent/.env.example apps/agent/.env
     },
     {
       title: 'The shared toolkit',
-      body: 'Every lesson from chapter 2 onward imports from apps/agent/shared/. These three modules are pre-built — you do not write them. ToolDef bundles a JSON schema with a run() handler so definitions and implementations travel together. chat() wraps a single LLM call and returns a typed result. BASE_TOOLS is the four standard file tools every agent needs.',
+      body: 'Starting in chapter 2, every lesson imports three modules from apps/agent/shared/ — they are pre-built, not something you write. ToolDef pairs a JSON schema with its run() handler so a tool\'s definition and implementation always travel together. chat() wraps a single LLM call and returns either a tool invocation or final text. BASE_TOOLS gives every agent the same four file-system tools (bash, read_file, write_file, edit_file).',
       code: {
         lang: 'typescript',
         snippet: `// shared/types.ts — schema + handler in one object

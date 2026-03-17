@@ -13,15 +13,15 @@ export const chapter2: Chapter = {
   number: 2,
   en: {
     title: 'Orchestration',
-    subtitle: 'Managing complex multi-step work',
+    subtitle: 'Patterns for complex, multi-step work',
     description:
-      'Learn four patterns for keeping an agent on track: a self-updating todo list, sub-agent delegation, on-demand skill loading, and persistent file-based tasks.',
+      'Four patterns that address real orchestration gaps: when agents drift off-task, when one context is too small, when hard-coded skills don\'t scale, and when multiple agents must coordinate without conflict.',
   },
   zh: {
     title: '编排',
-    subtitle: '管理复杂的多步骤工作',
+    subtitle: '复杂多步骤工作的模式',
     description:
-      '学习让 Agent 保持正轨的四种模式：自我更新的任务清单、子 Agent 委托、按需加载技能、以及持久化的文件任务系统。',
+      '四种编排模式，对应四个真实痛点：Agent 跑偏、单上下文不够用、硬编码技能难扩展、多 Agent 需无冲突协作。',
   },
   lessons: [
     {

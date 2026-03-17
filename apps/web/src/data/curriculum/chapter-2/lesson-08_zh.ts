@@ -5,14 +5,14 @@ export const zh: LessonLocale = {
   subtitle: '持久化任务，支持依赖关系',
   keyInsight: '带顺序和依赖的文件任务图——多 Agent 协作的协调骨干',
   description: '每个任务存为 .tasks/ 下的 JSON 文件，跨重启持久化，支持依赖阻塞——完成一个任务会自动解除下游任务的阻塞状态。',
-  problem: '2.1 中的 todo 工具存在于 RAM 中——重启 Agent 计划就消失了。对于长时间运行的工作或多个 Agent 协作，你需要能持久化到磁盘、可以交接、并且能跟踪任务依赖关系的任务系统。',
+  problem: '多个 Agent 需要协作而不互相踩脚。2.1 的 todo 工具在内存里——重启后计划消失。长时间运行或多 Agent 协作，需要能持久化、可交接、且能表达依赖的任务系统。基于文件的任务图让每个 Agent 共享同一视图：哪些已完成、哪些被阻塞、哪些可认领。',
   sections: [
     {
       title: '依赖字段',
       list: [
-        'blockedBy：在所有列出的任务 ID 完成之前，此任务不能开始。',
-        'blocks：这些任务 ID 依赖于此任务。',
-        '当任务被标记为 completed 时，它会自动从每个依赖任务的 blockedBy 列表中删除自己。',
+        'blockedBy：此任务在所有列出的任务 ID 完成前不能开始。',
+        'blocks：这些任务 ID 依赖于此任务（双向链接，用于级联）。',
+        '完成时：任务自动从每个依赖的 blockedBy 中移除——无需外部调度器。',
       ],
     },
     {
@@ -32,15 +32,6 @@ export const zh: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '2.1 任务清单',
-    rows: [
-      { component: '持久化', before: '仅内存', after: '.tasks/ 下的 JSON 文件' },
-      { component: '依赖关系', before: '无', after: 'blockedBy / blocks 字段' },
-      { component: '自动解锁', before: '无', after: '完成任务自动解除下游阻塞' },
-      { component: '多 Agent', before: '仅单个 Agent', after: '任务可在 Agent 间共享' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 8',
     prompts: [
@@ -52,7 +43,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '基于文件的任务看板',
-      body: '将每个任务存为 JSON 文件使看板持久化——重启 Agent 后计划依然存在。每个文件独立，多个 Agent 可以同时读取看板而无需协调。',
+      body: '为何用 JSON 文件而非 SQLite？无数据库依赖；每个任务自包含。多 Agent 可并发读取；按文件写入支持粗粒度锁（如 rename-to-lock），无需中心协调器。持久化：重启 Agent，计划仍在。交接：任意 Agent 可接手他人未完成的工作。',
       code: {
         lang: 'typescript',
         snippet: `interface Task {
@@ -83,7 +74,7 @@ class TaskStore {
     },
     {
       title: '级联完成',
-      body: '一个任务完成时，应自动解除等待它的任务的阻塞。解锁过程读取每个任务文件，从其 blockedBy 列表中移除已完成的 ID，然后写回——无需外部调度器。',
+      body: '完成触发解锁过程：读取每个任务文件，从 blockedBy 中移除已完成 ID，写回。blocks/blockedBy 双向链接确保我们知道要更新哪些任务。无需外部调度器——存储层自行传播变更。为何不用队列？依赖是 DAG，简单文件遍历即可处理。',
       code: {
         lang: 'typescript',
         snippet: `private async unblock(completedId: number): Promise<void> {
@@ -109,7 +100,7 @@ async update(id: number, status?: TaskStatus, ...): Promise<string> {
     },
     {
       title: '四个任务管理工具',
-      body: 'Agent 需要创建任务、关联依赖、查看状态和标记完成。注册四个简单工具覆盖完整生命周期，为模型提供干净的无状态接口。',
+      body: 'Agent 需要创建、读取、列表、更新。四个工具覆盖完整生命周期。每个工具无状态——模型传入 ID 和参数，存储层负责持久化。接口保持简单，协调逻辑集中在一处。',
       code: {
         lang: 'typescript',
         snippet: `task_create:   ({ subject, description })     => store.create(subject as string, description as string | undefined),
@@ -121,7 +112,7 @@ task_update:   ({ id, status, owner, add_blocked_by, add_blocks }) =>
     },
     {
       title: '双向依赖链接',
-      body: '依赖关系有两个方向：被阻塞的任务知道在等谁，阻塞方的任务知道谁在等它。创建时保持两侧同步，意味着解锁级联始终有正确的列表可以遍历。',
+      body: 'blockedBy 和 blocks 是同一条边的两侧。使用 add_blocks 时同时更新：任务的 blocks 数组和每个依赖的 blockedBy。为何要两侧？这样解锁级联可以从已完成任务直接走到其依赖，无需扫描整个看板。O(依赖数) 而非 O(全部任务)。',
       code: {
         lang: 'typescript',
         snippet: `// When add_blocks is provided, bidirectional linking is set automatically

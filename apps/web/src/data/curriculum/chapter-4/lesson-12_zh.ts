@@ -7,7 +7,7 @@ export const zh: LessonLocale = {
   description:
     '当 LLM 在一次响应中返回多个 tool_use 块时，用 Promise.allSettled 并行执行。每个工具并发运行；失败的工具返回错误字符串，不会阻塞其余工具。',
   problem:
-    '默认的 for-await 循环串行执行工具。如果模型请求三个 read_file 调用，它们会依次执行。总耗时 = 各工具耗时之和。对于相互独立的工具，并行执行可降低延迟，且部分失败不应丢弃已成功的结果。',
+    '工具相互独立时，串行执行是浪费时间。模型在一次响应中返回多个 tool_use 块——例如三个 read_file 调用。for-await 循环会依次执行；总耗时是各工具之和。当工具互不依赖时，并行执行可降低延迟。且当其中一个失败时，其余结果仍应保留。',
   sections: [
     {
       title: 'Promise.allSettled 与 Promise.all',
@@ -15,6 +15,7 @@ export const zh: LessonLocale = {
         'Promise.all：任一拒绝会导致整批失败；所有结果都会丢失。',
         'Promise.allSettled：每个结果要么 fulfilled 要么 rejected；你能拿到全部结果，并将错误传给 LLM。',
       ],
+      body: '为何用 Promise.allSettled 而非 Promise.all？并行工具中，一个失败（如文件不存在）不应丢弃其他成功结果。allSettled 返回每个结果；将 rejection 映射为错误字符串传给 LLM，由它决定如何恢复。',
     },
     {
       title: '并行工具分发',
@@ -41,13 +42,6 @@ const results = settled.map((outcome, i) => ({
       },
     },
   ],
-  whatChanged: {
-    from: '4.1 后台任务',
-    rows: [
-      { component: '工具分发', before: '串行（for-await）', after: '并行（Promise.allSettled）' },
-      { component: '失败处理', before: '首个错误中断循环', after: '每个工具结果都返回；错误作为 content' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 12',
     prompts: [
@@ -59,7 +53,7 @@ const results = settled.map((outcome, i) => ({
   implementationSteps: [
     {
       title: '过滤 tool_use 块',
-      body: '从响应 content 中只提取 tool_use 块。类型守卫确保 TypeScript 知道每个块都有 name、id 和 input。',
+      body: '响应 content 可能混合文本和 tool_use 块。只过滤出 tool_use——那些才是要执行的。类型守卫收窄类型，使 TypeScript 知道每个块都有 name、id 和 input。',
       code: {
         lang: 'typescript',
         snippet: `const toolBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')`,
@@ -67,7 +61,7 @@ const results = settled.map((outcome, i) => ({
     },
     {
       title: '并行分发',
-      body: '将每个块映射到其 handler 调用。内部不加 await——所有 promise 立即启动。Promise.allSettled 等待每一个 settle（fulfill 或 reject）。',
+      body: '关键：map 内部不加 await。每个 tool.run() 返回 promise；全部立即启动。Promise.allSettled 等待每一个 settle。串行是在循环里逐个 await；并行是一次性启动、一次等待。',
       code: {
         lang: 'typescript',
         snippet: `const settled = await Promise.allSettled(
@@ -80,7 +74,7 @@ const results = settled.map((outcome, i) => ({
     },
     {
       title: '将结果映射为 tool_result',
-      body: '每个 settled 结果要么是 { status: "fulfilled", value }，要么是 { status: "rejected", reason }。转换为 tool_result 格式；错误变成 content 字符串，让 LLM 决定如何恢复。',
+      body: '设计取舍：把错误当内容处理，而非异常。每个 settled 结果映射为 tool_result——fulfilled 的值原样通过，rejected 的 reason 转为错误字符串。LLM 在上下文中看到错误，可重试、跳过或调整。不静默丢弃。',
       code: {
         lang: 'typescript',
         snippet: `const results = settled.map((outcome, i) => ({

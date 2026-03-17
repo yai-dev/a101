@@ -5,14 +5,14 @@ export const en: LessonLocale = {
   subtitle: 'Send new instructions while the agent is running',
   keyInsight: 'Input is queued while tools run, then injected before the next LLM call',
   description: 'A non-blocking stdin queue collects your input while the agent is busy with tools. The queued messages are injected before the next LLM call.',
-  problem: 'Once the agent starts a task, the event loop is occupied waiting on tool calls. If you type something, it won\'t be seen until the current round finishes — which could be minutes into a long task. You need a way to send new instructions without interrupting the running tool.',
+  problem: 'The agent is listing every file recursively. You realize you only want TypeScript files — but it\'s already running. In 1.2, stdin is blocked until the inner loop exits. You wait, or kill and restart. Steering fixes that: type while it runs, your input queues up, and gets injected before the next LLM call. No tool interruption; the agent just sees your note when it checks in.',
   sections: [
     {
       title: 'How the steering queue works',
       list: [
-        'createSteeringQueue() opens a readline interface that runs alongside the agent.',
-        'Every line you type goes into a queue: string[].',
-        'Before each LLM call, drain() extracts the queue and injects the messages into the conversation.',
+        'createSteeringQueue() spawns a readline interface — non-blocking, runs in parallel with the agent.',
+        'Lines you type go into queue: string[]. No await; the agent keeps running.',
+        'Before each LLM call, drain() atomically empties the queue and injects as user messages. splice(0) ensures no double-delivery.',
       ],
     },
     {
@@ -35,14 +35,6 @@ while (hasToolCalls || pending.length > 0) {
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 Tools',
-    rows: [
-      { component: 'Input', before: 'single prompt at start', after: 'readline queue accepts input any time' },
-      { component: 'Loop structure', before: 'single while loop', after: 'outer + inner loop with drain()' },
-      { component: 'Agent control', before: 'none after launch', after: 'steer mid-task via stdin' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 3',
     prompts: [
@@ -55,7 +47,7 @@ while (hasToolCalls || pending.length > 0) {
   implementationSteps: [
     {
       title: 'The steering queue',
-      body: 'While the agent is busy executing tools, stdin is ignored. The steering queue runs a readline interface in the background that accumulates whatever you type, ready to be injected before the next LLM call.',
+      body: 'The agent loop blocks on tool execution; stdin would normally wait. createSteeringQueue attaches a readline listener that pushes lines into a queue. The loop never reads stdin directly — it only drains the queue before each model call. Design: one queue per session; drain returns and clears in one step.',
       code: {
         lang: 'typescript',
         snippet: `function createSteeringQueue() {
@@ -77,7 +69,7 @@ while (hasToolCalls || pending.length > 0) {
     },
     {
       title: 'A system prompt that invites steering',
-      body: 'Telling the model it may receive mid-task instructions is as important as delivering them. The system prompt sets the expectation; the loop restructuring makes the delivery possible.',
+      body: 'The model must know steering is possible — otherwise it may ignore or misinterpret mid-task messages. One sentence in the system prompt: "The user may send additional instructions while you are working." Loop restructuring delivers them; the prompt tells the model to act on them.',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a coding agent at \${WORKDIR}. Use tools to complete tasks.
@@ -96,7 +88,7 @@ async function agentLoop(initialMessages: Anthropic.MessageParam[], steering: Re
     },
     {
       title: 'The inner loop with live injection',
-      body: 'The inner loop continues as long as either tools ran or messages are waiting in the queue. Before each LLM call, pending messages are injected into the conversation — the model picks them up on its next reasoning step.',
+      body: 'Key change: the loop condition is hasToolCalls || pending.length > 0. That keeps the loop running when you type during tool execution — your message gets injected before the next call. Trade-off: we don\'t interrupt a running tool; the model sees steering only at reasoning boundaries. That\'s intentional — tools are atomic.',
       code: {
         lang: 'typescript',
         snippet: `// continue while tools ran OR there are queued steering messages to inject
@@ -120,7 +112,7 @@ while (hasToolCalls || pending.length > 0) {
     },
     {
       title: 'Connecting the pieces',
-      body: 'The steering queue is created once before the outer loop starts and passed into every agentLoop call. Closing it at the end prevents a dangling readline handle.',
+      body: 'Steering is created once, shared across all agentLoop invocations. Pass it in so the inner loop can drain it. Must call steering.close() on exit — otherwise the readline handle keeps the process alive. Same pattern as 1.2 REPL, but the queue lives across the inner loop.',
       code: {
         lang: 'typescript',
         snippet: `const steering = createSteeringQueue()

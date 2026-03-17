@@ -5,7 +5,7 @@ export const en: LessonLocale = {
   subtitle: 'Run long tasks without hitting context limits',
   keyInsight: 'Context will fill up — three-layer compression enables indefinite sessions',
   description: 'A three-layer pipeline silently trims old output, summarizes when context grows too large, and gives the agent a tool to compact on its own terms.',
-  problem: 'Every tool call adds messages to the history. After hundreds of calls, the context window fills and the model either errors or starts ignoring early context. A single read_file on a 1000-line file costs ~4000 tokens. You cannot run long tasks without a compression strategy.',
+  problem: 'The context window has a fixed limit. Each tool call, file read, and assistant reply adds tokens. A 1000-line file alone costs ~4000 tokens. When the window fills, the model errors or silently drops early context. Long-running agents will hit this ceiling — what then?',
   sections: [
     {
       title: 'Three layers',
@@ -14,9 +14,11 @@ export const en: LessonLocale = {
         'Layer 2 — autoCompact: when estimated token count crosses a threshold, asks the LLM for a summary, replaces the whole history with two messages (summary + ack). Saves the full transcript to .transcripts/ first.',
         'Layer 3 — compact tool: the agent itself can trigger compaction when it senses the context is getting large.',
       ],
+      body: 'Why three layers instead of one? Each addresses a different pressure point: microCompact handles steady accumulation without LLM cost; autoCompact handles hard overflows; the compact tool lets the agent act before the threshold when it knows context is bloated.',
     },
     {
       title: 'Safe sequence for autoCompact',
+      body: 'Order matters: save first (so nothing is lost), then summarize, then replace. Never replace before saving — a crash mid-summary would lose the entire history.',
       code: {
         lang: 'typescript',
         snippet: `// 1. Save full transcript to disk
@@ -37,15 +39,6 @@ messages.splice(0, messages.length,
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 Tools (baseline)',
-    rows: [
-      { component: 'Tools', before: '4', after: '11 (all prior + compact)' },
-      { component: 'Context mgmt', before: 'none', after: 'three-layer compression' },
-      { component: 'microCompact', before: 'none', after: 'old results → placeholders' },
-      { component: 'autoCompact', before: 'none', after: 'token threshold trigger + transcript save' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 9',
     prompts: [
@@ -57,7 +50,7 @@ messages.splice(0, messages.length,
   implementationSteps: [
     {
       title: 'Micro-compaction: silent per-turn trimming',
-      body: 'Old tool results rarely matter as much as recent ones. Replacing the content of all but the last few with a short placeholder keeps the message count stable without ever removing a message — the API always sees a valid conversation.',
+      body: 'Design trade-off: we keep every message (so the API sees a valid turn-taking structure) but truncate the content of older tool results. Recent results stay full; older ones become placeholders. No LLM call, no disk I/O — pure in-place replacement. The model still knows something happened, just not the full output.',
       code: {
         lang: 'typescript',
         snippet: `const KEEP_RECENT = 3  // always preserve the last 3 tool results in full
@@ -91,7 +84,7 @@ function microCompact(messages: Anthropic.MessageParam[]): void {
     },
     {
       title: 'Auto-compaction: full context replacement',
-      body: 'When the estimated token count exceeds a threshold, a full compaction saves the transcript to disk, asks the model to summarize what happened, and replaces the entire history with two messages: the summary and an acknowledgement.',
+      body: 'When microCompact is not enough — token count crosses a hard threshold — we replace the whole history. Trade-off: we lose raw detail but gain a clean slate. Saving to .transcripts/ first ensures we never lose the full record. The summary becomes the new "earlier context" the model sees.',
       code: {
         lang: 'typescript',
         snippet: `const THRESHOLD = 50_000
@@ -124,7 +117,7 @@ async function autoCompact(messages: Anthropic.MessageParam[]): Promise<Anthropi
     },
     {
       title: 'Agent-triggered compaction',
-      body: 'Sometimes the agent knows better than the threshold when the context is getting crowded. A compact tool gives it the ability to trigger autoCompact on its own terms, without waiting for the automatic trigger.',
+      body: 'Why let the agent trigger compaction? The threshold is a heuristic — the model may sense bloat before we hit it, or want to compact after a logical phase (e.g., "I finished analyzing, now I will plan"). Giving it a compact tool puts control where the reasoning happens.',
       code: {
         lang: 'typescript',
         snippet: `{ name: 'compact', description: 'Compact the conversation history to free up context space. Use when context is getting large.', input_schema: { type: 'object', properties: {} } },
@@ -138,7 +131,7 @@ if (triggerCompact) {
     },
     {
       title: 'Three layers in sequence',
-      body: 'Each layer runs at a different point in the loop: microCompact fires every iteration, the token check fires before each LLM call, and the manual compact fires only when the agent explicitly requests it. Together they handle the full range of context pressure.',
+      body: 'The layers run at different moments by design: microCompact every turn (cheap, always-on), autoCompact before each LLM call when over threshold (expensive, rare), compact tool only when the agent asks (agent-driven). Together they cover steady drip, sudden overflow, and proactive cleanup.',
       code: {
         lang: 'typescript',
         snippet: `async function agentLoop(messages: Anthropic.MessageParam[]): Promise<void> {

@@ -7,13 +7,13 @@ export const chapter0: Chapter = {
   number: 0,
   en: {
     title: 'Getting Started',
-    subtitle: 'Set up your environment before the first lesson',
-    description: 'Install Node.js, pnpm, and your Anthropic API key so you\'re ready to run every agent lesson without interruption.',
+    subtitle: 'Everything you need before writing your first agent',
+    description: 'Set up Node.js, pnpm, and your Anthropic API key. One-time setup, then every lesson runs out of the box.',
   },
   zh: {
-    title: '开始之前',
-    subtitle: '第一课前的环境准备',
-    description: '安装 Node.js、pnpm 和 Anthropic API Key，确保你能无障碍地运行每一课的 Agent 脚本。',
+    title: '准备工作',
+    subtitle: '写第一个 Agent 之前的一次性环境配置',
+    description: '配好 Node.js、pnpm 和 Anthropic API Key，后续所有课程开箱即用。',
   },
   lessons: [
     {

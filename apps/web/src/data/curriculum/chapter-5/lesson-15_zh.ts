@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const zh: LessonLocale = {
   title: '自主 Agent',
   subtitle: 'Agent 自己找任务、自己认领',
-  keyInsight: '队员自己扫描任务板并认领任务——无需 lead 逐一分配',
-  description: '队员 Agent 在 WORK（执行已认领任务）和 IDLE（轮询可用任务）两个阶段之间切换。原子重命名确保同一任务不会被两个 Agent 同时认领。',
-  problem: '在 5.1 和 5.2 中，lead 必须分配每一个任务。任务和 Agent 数量多时，这会成为瓶颈——lead 把所有时间都花在调度上，而不是高层协调。你需要能从共享看板上自我分配工作的 Agent。',
+  keyInsight: 'WORK 与 IDLE 是明确分离的阶段——Agent 只在有任务时消耗 LLM 调用。任务间隙轮询、休眠，若无新任务则退出。',
+  description: '双阶段状态机：WORK（执行已认领任务）与 IDLE（轮询看板寻找新任务）。原子文件重命名防止重复认领。有界空闲超时触发优雅自终止。',
+  problem: 'Agent 在紧密循环中运行——不断调用 LLM、不断执行工具——没有任务时也在消耗资源。需要状态感知的调度：认领任务时 WORK，等待时 IDLE。Agent 轮询新任务而非空转；空闲过久则自行终止。',
   sections: [
     {
       title: '无冲突认领',
@@ -35,15 +35,6 @@ export const zh: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '5.2 团队协议',
-    rows: [
-      { component: '任务分配', before: 'lead 显式分配', after: 'Agent 通过看板轮询自我分配' },
-      { component: '冲突解决', before: '无', after: '原子文件重命名（认领锁）' },
-      { component: 'Agent 阶段', before: '单一模式', after: 'WORK / IDLE 循环' },
-      { component: '身份', before: '无', after: '压缩后调用 identityBlock()' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 15',
     prompts: [
@@ -55,7 +46,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '原子化地找到并认领任务',
-      body: '任何 Agent 都可以扫描任务看板寻找未认领、未阻塞的任务。认领是一次原子文件重命名：两个 Agent 竞争时，只有一个成功。失败方看到重命名失败，退让，选择另一个任务。',
+      body: '为何用原子重命名？读后写会让两个 Agent 都「看到」任务可用并同时认领。POSIX 上 rename 是原子的：只有一个进程成功。失败方得到 ENOENT 或重命名失败，退让并尝试其他任务。无需锁、无需协调协议——文件系统即互斥锁。',
       code: {
         lang: 'typescript',
         snippet: `async function findAvailableTasks(tasksDir: string): Promise<Task[]> {
@@ -92,7 +83,7 @@ async function acquireTask(tasksDir: string, taskId: number, owner: string): Pro
     },
     {
       title: 'WORK / IDLE 状态机',
-      body: 'Agent 在两个阶段间切换。WORK 阶段执行已认领的任务；IDLE 阶段以固定间隔轮询看板寻找新任务。返回 WORK 需要成功认领。如果在空闲超时前没有出现新任务，Agent 自行终止。',
+      body: '核心设计：将「执行任务」与「等待任务」分离。WORK 阶段运行常规工具循环。完成后调用 idle 工具，转入 IDLE。在 IDLE 中休眠、轮询看板，只有成功认领后才回到 WORK。截止前无新任务？退出。避免忙等和无限资源占用。',
       code: {
         lang: 'typescript',
         snippet: `async function runAutonomous(): Promise<void> {
@@ -130,7 +121,7 @@ async function acquireTask(tasksDir: string, taskId: number, owner: string): Pro
     },
     {
       title: '压缩后重新锚定身份',
-      body: '当 autoCompact 用摘要替换完整消息历史时，Agent 失去了对自己身份的内在感知。压缩后立即注入身份块，把名称和角色还给模型，让它继续正常工作。',
+      body: '压缩用摘要换取上下文长度——但摘要可能遗漏「你是 agent X，角色 Y」。模型会忘记身份。在压缩后或从 IDLE 恢复时立即重新注入身份块（name、role、team），恢复锚点。Agent 在历史截断后仍作为同一逻辑实体继续工作。',
       code: {
         lang: 'typescript',
         snippet: `function identityBlock(name: string, role: string, team: string): Anthropic.MessageParam {
@@ -147,7 +138,7 @@ messages.push({ role: 'user', content: \`New task claimed: #\${task.id} — \${t
     },
     {
       title: '有界空闲时间与优雅退出',
-      body: '永远轮询的 Agent 在所有任务完成后浪费资源。设置空闲截止时间并在到达时退出外层循环，让 Agent 自然退出：自行终止，而不是等待外部终止信号。',
+      body: '为何要超时？看板为空时永远轮询的 Agent 会占用 CPU 和内存。有界空闲窗口（如 60 秒）给新任务出现的时间；若没有，Agent 干净退出。无需外部 kill——Agent 在无事可做时自行决定停止。',
       code: {
         lang: 'typescript',
         snippet: `const POLL_INTERVAL = 5_000    // ms between idle polls

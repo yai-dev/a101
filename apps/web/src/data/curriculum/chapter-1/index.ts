@@ -15,13 +15,13 @@ export const chapter1: Chapter = {
     title: 'Agent Core Loop & Tools',
     subtitle: 'The foundation every agent is built on',
     description:
-      'Understand the loop that drives all agent behavior. Start with the simplest possible form, add tools, then learn two ways to interact with a running agent: steering mid-task and continuing after completion.',
+      'Learn what an agent really is: a loop that calls the model and runs tools until done. Build from the minimal form, add a scalable tool system, then add steering (redirect mid-task) and follow-up (continue after completion).',
   },
   zh: {
     title: 'Agent 核心循环与工具',
     subtitle: '所有 Agent 的基础所在',
     description:
-      '理解驱动所有 Agent 行为的循环。从最简单的形态出发，逐步增加工具，再学习与运行中的 Agent 交互的两种方式：运行时引导与任务完成后追加。',
+      '弄清 Agent 的本质：一个不断调用模型、执行工具直到完成的循环。从最小形态起步，加入可扩展的工具系统，再实现运行时引导与任务后追加。',
   },
   lessons: [
     {

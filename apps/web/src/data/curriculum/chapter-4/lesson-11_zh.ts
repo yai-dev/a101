@@ -5,7 +5,7 @@ export const zh: LessonLocale = {
   subtitle: '启动慢命令，继续干别的',
   keyInsight: '在后台运行慢操作——Agent 继续向前思考',
   description: 'background_run 立即返回任务 ID，命令在子进程中执行。结果在下次 LLM 调用前自动注入对话。',
-  problem: 'bash 在继续循环之前等待命令完成。一次构建或测试可能需要几分钟。在那段时间里 Agent 被阻塞，什么都做不了。你需要一种能触发慢命令并在它运行时继续其他工作的方式。',
+  problem: 'Agent 在等待慢操作时被阻塞。一次构建或测试可能耗时数分钟——循环空转、模型无法推理、用户干等。场景是：你需要启动一个长时运行的命令，同时让 Agent 继续处理其他任务，直到结果就绪。',
   sections: [
     {
       title: '结果如何返回',
@@ -14,6 +14,7 @@ export const zh: LessonLocale = {
         'JobQueue 将结果存储在 pending 数组中。',
         'flush() 在每次 LLM 调用前被调用：已完成的任务作为上下文注入。',
       ],
+      body: '为何用子进程而非 worker 线程？子进程隔离运行——命令崩溃或超时不会拖垮主 Agent。同一脚本文件通过环境变量重新启动，写入结果后退出。无共享内存，无线程复杂度。',
     },
     {
       title: 'LLM 调用前 flush',
@@ -34,14 +35,6 @@ if (ready.length) {
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 工具系统（基准）',
-    rows: [
-      { component: '工具数量', before: '4', after: '13（含全部前课工具 + background_run、job_status）' },
-      { component: '执行模型', before: '阻塞（bash 等待）', after: '非阻塞子进程' },
-      { component: '结果传递', before: '循环内即时', after: 'flush() 在下次 LLM 调用前' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 11',
     prompts: [
@@ -53,7 +46,7 @@ if (ready.length) {
   implementationSteps: [
     {
       title: '子进程入口点',
-      body: '同一个文件既作为主 Agent 运行，也作为子进程运行。顶部的 handleJobSubprocess() 检查 process.env.__JOB_ID——如果存在，就执行命令，将结果写入临时 JSON 文件，然后退出。文件的其余部分在子进程中不会执行。',
+      body: '设计选择：一个文件，两种模式。主 Agent 通过设置 __JOB_ID 启动自身；子进程命中 handleJobSubprocess()，执行命令、写入结果、退出。无需单独的 worker 脚本——Agent 即自己的 worker。同一运行时、同一依赖、同一环境。',
       code: {
         lang: 'typescript',
         snippet: `// Subprocess entry point — the same file is re-spawned as a child process
@@ -79,7 +72,7 @@ export async function handleJobSubprocess(): Promise<void> {
     },
     {
       title: '任务队列',
-      body: '队列连接子进程和主 Agent 循环。每次 enqueue 调用通过 spawn() 生成一个子进程，传入环境变量（__JOB_ID、__JOB_CMD、__JOB_OUT），然后每 500ms 轮询输出文件。文件出现后，读取结果，缓冲到 pending[]，并清理临时文件。',
+      body: '队列将子进程执行与主循环解耦。enqueue 启动后立即返回。轮询输出文件（每 500ms）避免阻塞——子进程完成后写入，主循环在 flush() 时取回结果。无共享内存；临时文件即通信通道。',
       code: {
         lang: 'typescript',
         snippet: `class JobQueue extends EventEmitter {
@@ -118,7 +111,7 @@ export async function handleJobSubprocess(): Promise<void> {
     },
     {
       title: '将结果注入对话',
-      body: 'flush() 原子性地清空 pending 缓冲区。Agent 循环在每次 LLM 调用前调用它——已完成的结果被包装为用户消息，使模型在下一个推理步骤中看到它们。',
+      body: '为何在每次 LLM 调用前 flush？这样模型在下一轮就能把已完成任务当作上下文——而非延迟收到。Agent 可以启动任务、做别的事，下一轮迭代时拿到结果。结果以用户消息形式注入；模型确认后继续。',
       code: {
         lang: 'typescript',
         snippet: `// Consume all buffered results — called before each LLM invocation
@@ -139,7 +132,7 @@ if (ready.length) {
     },
     {
       title: 'Agent 工具',
-      body: '两个工具让 LLM 控制后台任务。background_run 触发命令并立即返回任务 ID，Agent 可以继续做别的。job_status 通过 ID 查询任意任务的状态。',
+      body: '两个工具赋予 LLM 控制权：background_run 触发后立即返回（Agent 可在一轮中启动多个任务）；job_status 让它在需要时查询特定任务是否完成。何时等待、何时继续，由模型决定。',
       code: {
         lang: 'typescript',
         snippet: `const backgroundRunTool: ToolDef = {

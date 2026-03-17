@@ -8,12 +8,6 @@ export interface ContentSection {
   callout?: { type: 'info' | 'tip' | 'warning'; text: string }
 }
 
-export interface WhatChangedRow {
-  component: string
-  before: string
-  after: string
-}
-
 export interface LessonLocale {
   title: string
   subtitle: string
@@ -21,10 +15,6 @@ export interface LessonLocale {
   description: string
   problem: string
   sections: ContentSection[]
-  whatChanged?: {
-    from: string
-    rows: WhatChangedRow[]
-  }
   tryIt?: {
     command: string
     prompts: string[]

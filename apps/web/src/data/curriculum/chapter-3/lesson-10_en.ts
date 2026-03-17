@@ -5,11 +5,11 @@ export const en: LessonLocale = {
   subtitle: 'Designing what the model sees',
   keyInsight: 'Context engineering is not a specific technique — it\'s the practice of controlling what information reaches the model, and when.',
   description: 'Understand what context really is, what belongs in it, and how to deliberately design the information your agent sees to produce more reliable, goal-directed behavior.',
-  problem: 'Two agents with identical code and identical goals produce different results. The difference is rarely the model — it\'s what each model sees. Unintentional context design leads to inconsistent behavior.',
+  problem: 'Agent quality is largely determined by what the model sees at each step — not by the model itself. Two agents with the same code and goals can behave differently because their prompts and context differ. If you leave context design to chance, you get inconsistent, unpredictable behavior.',
   sections: [
     {
       title: 'Context is more than chat history',
-      body: 'Context is not just the conversation between the user and the agent. It is the entire collection of information provided to the agent for its next reasoning step — everything in the context window at the moment of inference.',
+      body: 'Why does this matter? Because context is the model\'s entire input for its next reasoning step — not just the chat transcript. It includes system instructions, tool definitions, memory, state, and every message in the window. What you put in, and what you leave out, shapes every decision the model makes.',
     },
     {
       title: 'Three categories of context',
@@ -21,7 +21,7 @@ export const en: LessonLocale = {
     },
     {
       title: 'What Context Engineering means in practice',
-      body: 'Context Engineering is a software engineering philosophy: design, build, and maintain a dynamic information management system that provides the optimal context combination at every step of agent execution, so that tasks are completed reliably and efficiently.',
+      body: 'In practice, Context Engineering is a discipline: treat the context window as a managed resource. Design what goes in, when it goes in, and when it gets trimmed or summarized. Build systems that inject the right information at the right moment — so the model has what it needs, and nothing it doesn\'t.',
     },
     {
       callout: {

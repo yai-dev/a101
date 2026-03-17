@@ -11,13 +11,13 @@ export const chapter4: Chapter = {
     title: 'Concurrency',
     subtitle: 'Doing more than one thing at a time',
     description:
-      'Run slow commands in the background so the agent can keep working. Completed results are automatically injected into the next LLM call.',
+      'Run slow commands in the background so the agent keeps working; run independent tools in parallel so one response does not wait for the sum of all. Results flow back into context when ready.',
   },
   zh: {
     title: '并发',
     subtitle: '同时处理多件事情',
     description:
-      '在后台运行慢命令，让 Agent 可以继续工作。已完成的结果会在下次 LLM 调用前自动注入。',
+      '在后台运行慢命令，让 Agent 持续工作；并行执行独立工具，避免一轮响应等待所有工具耗时之和。结果就绪时自动注入上下文。',
   },
   lessons: [
     {

@@ -5,15 +5,15 @@ export const en: LessonLocale = {
   subtitle: 'Spawn a fresh agent for focused sub-tasks',
   keyInsight: 'Sub-agents use independent messages[], keeping the parent context clean',
   description: 'The parent agent gets a task tool that launches a child agent with its own empty context. Only the child\'s final text summary returns to the parent.',
-  problem: 'A long multi-part task fills the context window fast. Once the window fills, the agent starts dropping earlier context — it forgets what it already did. You need a way to offload deep, focused work without polluting the parent\'s conversation history.',
+  problem: 'Some tasks are too large for one context. A multi-part job — research, implement, test, document — quickly fills the window. The agent starts dropping earlier context and forgets what it already did. The solution is not a bigger window; it is a fresh window. Offload focused sub-work to a child agent that runs in isolation, then returns only a summary.',
   sections: [
     {
       title: 'What the child has and doesn\'t have',
       list: [
-        'Has: full access to the same filesystem.',
-        'Does NOT have: the parent\'s conversation history.',
-        'Does NOT have: the task tool (prevents recursive spawning).',
-        'Returns: only a final text summary — the child\'s full context is discarded.',
+        'Has: full filesystem access (shared workspace).',
+        'Does NOT have: the parent\'s conversation history — fresh context, no inherited noise.',
+        'Does NOT have: the task tool — prevents recursive spawning.',
+        'Returns: only a final text summary; the child\'s full context is discarded.',
       ],
     },
     {
@@ -33,14 +33,6 @@ export const en: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '2.1 ToDo',
-    rows: [
-      { component: 'Tools', before: '5', after: '6 (+task)' },
-      { component: 'Context scope', before: 'single shared context', after: 'parent + isolated child contexts' },
-      { component: 'Result handoff', before: 'direct', after: 'text summary only' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 6',
     prompts: [
@@ -52,7 +44,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'A self-contained child agent',
-      body: 'The child gets a fresh message array with only the delegated prompt — none of the parent\'s history. It runs its own tool loop, generates its own tool calls, and returns only its final text reply. The parent sees a clean summary, nothing else.',
+      body: 'The child starts with a single message: the delegated prompt. No parent history. It runs its own tool loop, makes its own tool calls, and returns only its final text reply. Why discard the rest? Because the parent\'s job is coordination, not replaying every file read and bash run. A summary is enough.',
       code: {
         lang: 'typescript',
         snippet: `async function spawnSubAgent(prompt: string, description?: string): Promise<string> {
@@ -82,7 +74,7 @@ export const en: LessonLocale = {
     },
     {
       title: 'The delegation tool',
-      body: 'Wrapping spawnSubAgent in a tool definition gives the parent model control over when to delegate. The description explains the isolation contract — "fresh context, shared filesystem, text summary only."',
+      body: 'Wrapping spawnSubAgent in a tool lets the parent decide when to delegate. The tool description encodes the contract: fresh context, shared filesystem, text summary only. The model learns when sub-work is worth the spawn cost.',
       code: {
         lang: 'typescript',
         snippet: `{
@@ -104,7 +96,7 @@ task: ({ prompt, description }) => spawnSubAgent(prompt as string, description a
     },
     {
       title: 'Framing the parent as a coordinator',
-      body: 'The parent model needs to know it has a delegation option. A system prompt that describes the task tool and its contract (fresh context, filesystem access, text summary back) primes the model to use delegation for the right kind of work.',
+      body: 'The parent must know it can delegate. The system prompt describes the task tool and its contract — fresh context, shared filesystem, summary back. This primes the model to offload focused sub-tasks instead of cramming everything into one context.',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a lead coding agent at \${WORKDIR}.
@@ -115,7 +107,7 @@ Use bash, read_file, write_file, edit_file for your own work.\``,
     },
     {
       title: 'Context isolation in action',
-      body: 'The key property of sub-agent delegation is what does NOT come back: all the child\'s tool calls, file reads, and intermediate reasoning stay in the child\'s discarded message array. The parent stays focused on high-level decisions.',
+      body: 'The power of sub-agent delegation is what stays behind: tool calls, file reads, intermediate reasoning — all remain in the child\'s discarded message array. Only the final text block crosses the boundary. The parent stays lean and focused on high-level orchestration.',
       code: {
         lang: 'typescript',
         snippet: `// Only the final text summary returns to the parent — the sub-agent's full context is discarded

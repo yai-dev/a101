@@ -2,28 +2,28 @@ import type { LessonLocale } from '../types'
 
 export const zh: LessonLocale = {
   title: '环境搭建',
-  subtitle: '在第一课开始前完成所有准备工作',
-  keyInsight: '现在花五分钟搭建好环境，能帮你避免之后数小时的调试烦恼',
-  description: '安装必要的工具，克隆仓库，配置 Anthropic API Key，并在开始第一课之前验证一切正常运行。',
-  problem: '没有什么比在课程中途停下来调试缺失的依赖或错误配置的环境更令人沮丧了。本搭建指南会引导你完成所有必要步骤，让第一课在第一次运行时就能成功。',
+  subtitle: '一次配好，后续无忧',
+  keyInsight: '五分钟搭环境，省掉后面所有「怎么跑不起来」的排查。',
+  description: '克隆仓库、装依赖、填 API Key、跑通第一课——之后不用再碰配置。',
+  problem: '本课程每一课都会跑一个真实的 TypeScript Agent，直接调用 Anthropic API。开始之前，你的机器上需要三样东西：Node.js 运行时、pnpm 包管理器、一个有效的 API Key。下面逐一搞定。',
   sections: [
     {
-      title: '你需要准备什么',
+      title: '前置条件',
       list: [
-        'Node.js 22 或更高版本——所有 Agent 脚本的运行时',
-        'pnpm 9 或更高版本——本 monorepo 使用的包管理工具',
-        '一个 Anthropic API Key——在 console.anthropic.com 创建',
-        'Git——用于克隆仓库',
+        'Node.js 22+ —— Agent 脚本的运行环境',
+        'pnpm 9+ —— monorepo 的包管理器',
+        'Anthropic API Key —— 在 console.anthropic.com 申请',
+        'Git —— 用来克隆仓库',
       ],
     },
     {
-      title: '工作区结构',
-      body: '本仓库是一个 pnpm monorepo。apps/agent/ 包含你将用 pnpm lesson 运行的所有 TypeScript Agent 源文件。apps/web/ 是课程网站（Next.js）。课程学习期间你只需操作 apps/agent/。',
+      title: '仓库结构',
+      body: '这是一个 pnpm monorepo。apps/agent/ 下一课一个 TypeScript 文件，用 pnpm lesson 运行。apps/web/ 是课程网站（Next.js）。学习过程中你只需要关注 apps/agent/。',
     },
     {
       callout: {
         type: 'tip',
-        text: '如果你已经安装了 Node.js 和 pnpm，可以直接跳到第 2 步。运行 node --version 和 pnpm --version 检查版本。',
+        text: '已经装好 Node.js 和 pnpm？直接跳到第 2 步。快速确认：node --version 和 pnpm --version。',
       },
     },
   ],
@@ -37,7 +37,7 @@ export const zh: LessonLocale = {
   implementationSteps: [
     {
       title: '安装 Node.js 和 pnpm',
-      body: '从 nodejs.org 安装 Node.js 22+，或使用 nvm、fnm 等版本管理工具。然后全局安装 pnpm。验证两者均可在终端中正常使用。',
+      body: '从 nodejs.org 下载 Node.js 22+（也可以用 nvm / fnm 管理多版本）。装好后全局安装 pnpm。',
       code: {
         lang: 'bash',
         snippet: `# 安装 pnpm（如果尚未安装）
@@ -49,8 +49,8 @@ pnpm --version   # 应输出 9.x.x 或更高`,
       },
     },
     {
-      title: '克隆仓库并安装依赖',
-      body: '克隆 a101 仓库并在根目录运行 pnpm install。pnpm workspaces 会一次性为 monorepo 中的所有包安装依赖。',
+      title: '克隆仓库、安装依赖',
+      body: '根目录执行 pnpm install，workspace 机制会一次装完所有子包的依赖。',
       code: {
         lang: 'bash',
         snippet: `git clone https://github.com/yai-dev/a101.git
@@ -59,8 +59,8 @@ pnpm install`,
       },
     },
     {
-      title: '配置 Anthropic API Key',
-      body: '在 apps/agent/ 目录下创建 .env 文件并添加你的 Anthropic API Key。可选地设置 MODEL_ID 使用不同的模型，或设置 ANTHROPIC_BASE_URL 指向代理服务器。',
+      title: '填入 API Key',
+      body: '复制示例文件，粘贴你的 Anthropic Key。MODEL_ID 和 ANTHROPIC_BASE_URL 可选——想换模型或走代理时才需要设。',
       code: {
         lang: 'bash',
         snippet: `# 创建 env 文件
@@ -75,8 +75,8 @@ cp apps/agent/.env.example apps/agent/.env
       },
     },
     {
-      title: '运行第一课',
-      body: '通过运行第一个 Agent 课程来测试你的环境配置。',
+      title: '验证：跑第一课',
+      body: '能看到提示符并正常回复，说明环境没问题。',
       code: {
         lang: 'bash',
         snippet: `pnpm lesson 1`,
@@ -84,7 +84,7 @@ cp apps/agent/.env.example apps/agent/.env
     },
     {
       title: '共享工具包',
-      body: '第二章起的每一课都从 apps/agent/shared/ 导入。这三个模块已预先构建好，你无需编写。ToolDef 将 JSON schema 与 run() 处理函数绑定在一起，让定义和实现一起传递。chat() 封装单次 LLM 调用并返回类型化结果。BASE_TOOLS 是每个 Agent 所需的四个标准文件工具。',
+      body: '从第二章起，每课都导入 apps/agent/shared/ 下的三个预置模块。ToolDef 把 JSON schema 和 run() 处理函数绑在一个对象里，定义和实现始终成对出现。chat() 封装一次 LLM 调用，返回「工具调用」或「最终文本」两种结果之一。BASE_TOOLS 提供四个标准文件工具（bash / read_file / write_file / edit_file），是所有 Agent 的基础能力。',
       code: {
         lang: 'typescript',
         snippet: `// shared/types.ts — schema + handler in one object

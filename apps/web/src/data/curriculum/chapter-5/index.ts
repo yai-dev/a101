@@ -15,13 +15,13 @@ export const chapter5: Chapter = {
     title: 'Collaboration',
     subtitle: 'Agents working together',
     description:
-      'Build multi-agent systems step by step: a file-based team, typed message protocols, self-directed task claiming, and isolated git worktrees per task.',
+      'Multi-agent architecture: file-based mailboxes for inter-process communication, typed request-response protocols, autonomous WORK/IDLE scheduling, and one git worktree per task for filesystem isolation.',
   },
   zh: {
     title: '协作',
     subtitle: 'Agent 协同工作',
     description:
-      '逐步构建多 Agent 系统：基于文件的团队、类型化消息协议、自主任务认领，以及每个任务独立的 git 工作树。',
+      '多 Agent 架构：基于文件的进程间通信邮箱、类型化请求-响应协议、自主 WORK/IDLE 调度，以及每任务一个 git worktree 实现文件系统隔离。',
   },
   lessons: [
     {

@@ -3,9 +3,9 @@ import type { LessonLocale } from '../types'
 export const en: LessonLocale = {
   title: 'Autonomous Agents',
   subtitle: 'Agents find and claim their own work',
-  keyInsight: 'Teammates scan the board and claim tasks themselves — no need for the lead to assign each one',
-  description: 'Teammates run in two phases: WORK (executing a claimed task) and IDLE (polling for available tasks). An atomic file rename prevents two agents from claiming the same task.',
-  problem: 'In 5.1 and 5.2, the lead must assign every task. With many tasks and many agents, this becomes a bottleneck — the lead spends all its time dispatching instead of doing high-level coordination. You need agents that self-assign work from a shared board.',
+  keyInsight: 'WORK and IDLE are distinct phases — the agent only burns LLM calls when it has work. Between tasks it polls, sleeps, and exits if nothing appears.',
+  description: 'A two-phase state machine: WORK (executing a claimed task) and IDLE (polling the board for new work). Atomic filesystem rename prevents double-claim. Bounded idle timeout triggers graceful self-termination.',
+  problem: 'Agents that run in tight loops — always calling the LLM, always executing tools — burn resources when there is no work. You need state-aware scheduling: WORK when a task is claimed, IDLE when waiting. The agent polls for new tasks instead of spinning; it self-terminates when idle too long.',
   sections: [
     {
       title: 'Claiming without conflicts',
@@ -35,15 +35,6 @@ export const en: LessonLocale = {
       },
     },
   ],
-  whatChanged: {
-    from: '5.2 Team Protocol',
-    rows: [
-      { component: 'Task assignment', before: 'lead assigns explicitly', after: 'agents self-assign via board polling' },
-      { component: 'Conflict resolution', before: 'none', after: 'atomic file rename (claim lock)' },
-      { component: 'Agent phases', before: 'single mode', after: 'WORK / IDLE cycle' },
-      { component: 'Identity', before: 'none', after: 'identityBlock() after compaction' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 15',
     prompts: [
@@ -55,7 +46,7 @@ export const en: LessonLocale = {
   implementationSteps: [
     {
       title: 'Finding and claiming work atomically',
-      body: 'Any agent can scan the task board for unclaimed, unblocked tasks. The claim is an atomic filesystem rename: if two agents race, only one succeeds. The loser sees the rename fail, backs off, and picks a different task.',
+      body: 'Why atomic rename? A read-then-write would allow two agents to both "see" a task as available and both claim it. Rename is atomic on POSIX: only one process wins. The loser gets ENOENT or a failed rename, backs off, and tries another task. No locks, no coordination protocol — the filesystem is the mutex.',
       code: {
         lang: 'typescript',
         snippet: `async function findAvailableTasks(tasksDir: string): Promise<Task[]> {
@@ -92,7 +83,7 @@ async function acquireTask(tasksDir: string, taskId: number, owner: string): Pro
     },
     {
       title: 'The WORK / IDLE state machine',
-      body: 'An agent alternates between two phases. In WORK it executes a claimed task. In IDLE it polls the board for new work at a fixed interval. Returning to WORK requires a successful claim. If no task appears before the idle timeout, the agent self-terminates.',
+      body: 'The key design: separate "doing work" from "waiting for work." In WORK, the agent runs the normal tool loop. When done, it calls an idle tool and transitions to IDLE. There it sleeps, polls the board, and only returns to WORK after a successful claim. No work before the deadline? Exit. This avoids busy-waiting and unbounded resource use.',
       code: {
         lang: 'typescript',
         snippet: `async function runAutonomous(): Promise<void> {
@@ -130,7 +121,7 @@ async function acquireTask(tasksDir: string, taskId: number, owner: string): Pro
     },
     {
       title: 'Re-anchoring identity after compaction',
-      body: 'When autoCompact replaces the full message history with a summary, the agent loses its internal sense of who it is. Injecting an identity block immediately after compaction gives the model its name and role back so it continues working correctly.',
+      body: 'Compaction trades context length for a summary — but the summary may omit "you are agent X, role Y." The model can forget its identity. Re-injecting an identity block (name, role, team) right after compaction or when resuming from IDLE restores the anchor. The agent continues as the same logical entity across history truncation.',
       code: {
         lang: 'typescript',
         snippet: `function identityBlock(name: string, role: string, team: string): Anthropic.MessageParam {
@@ -147,7 +138,7 @@ messages.push({ role: 'user', content: \`New task claimed: #\${task.id} — \${t
     },
     {
       title: 'Bounded idle time and graceful exit',
-      body: 'An agent that polls forever wastes resources when all work is done. Setting an idle deadline and breaking the outer loop when it expires gives agents a natural exit: they self-terminate rather than waiting for an external kill signal.',
+      body: 'Why a timeout? An agent that polls forever when the board is empty consumes CPU and stays in memory. A bounded idle window (e.g. 60 seconds) gives new tasks time to appear; if none do, the agent exits cleanly. No external kill needed — the agent decides to stop when it has nothing to do.',
       code: {
         lang: 'typescript',
         snippet: `const POLL_INTERVAL = 5_000    // ms between idle polls

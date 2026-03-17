@@ -5,13 +5,13 @@ export const zh: LessonLocale = {
   subtitle: '给 Agent 一张可更新的清单',
   keyInsight: '没有可见计划的 Agent 会跑偏——先列步骤，再执行',
   description: 'todo 工具让 Agent 用结构化列表跟踪自己的计划。如果 Agent 连续三轮不更新清单，Drift Guard 会自动注入提醒。',
-  problem: '在一个 10 步的任务中，Agent 完成步骤 1-3 后开始即兴发挥，因为计划已经从上下文中消退。工具结果填满了窗口，系统提示淡出背景。没有持久、可见的计划，长任务就会偏轨。',
+  problem: '复杂任务往往有十几步。Agent 前几步做得很好，随后开始跑偏：工具结果越堆越多，原始计划从上下文中滑落，模型开始即兴发挥。这不是能力问题，而是注意力问题——计划还在系统提示里，但已经不再显眼。',
   sections: [
     {
       title: 'todo 工具的工作方式',
       list: [
-        'Agent 用完整的条目列表调用 todo——每次调用完全替换列表。',
-        '同一时间只能有一个条目处于 in_progress 状态，防止 Agent 同时认领多个任务。',
+        'Agent 用完整条目列表调用 todo——每次调用整体替换（计划由 Agent 拥有）。',
+        '同一时间只能有一个 in_progress，避免「多任务并行」的假象。',
         '格式：{ id, text, status: "pending" | "in_progress" | "completed" }。',
       ],
     },
@@ -31,19 +31,10 @@ messages.push({ role: 'user', content: results })`,
     {
       callout: {
         type: 'tip',
-        text: '系统提示说"在每次任务开始时使用 todo 工具"。这是刻意为之的：告诉 Agent 何时使用工具，和提供工具本身同样重要。',
+        text: '系统提示明确要求「每次任务开始时使用 todo 工具」。这是刻意为之：告诉 Agent 何时用工具，与提供工具本身同样重要。',
       },
     },
   ],
-  whatChanged: {
-    from: '1.2 工具系统',
-    rows: [
-      { component: '工具数量', before: '4', after: '5 (+todo)' },
-      { component: '计划管理', before: '无', after: 'createAgenda()，含状态字段' },
-      { component: 'Drift Guard', before: '无', after: '3 轮空闲后注入 <reminder>' },
-      { component: '循环', before: '简单调度', after: '+staleTurns 计数器' },
-    ],
-  },
   tryIt: {
     command: 'pnpm lesson 5',
     prompts: [
@@ -55,7 +46,7 @@ messages.push({ role: 'user', content: results })`,
   implementationSteps: [
     {
       title: '计划数据结构',
-      body: '带状态字段的结构化列表是最简可行的计划表示方式。强制只允许一个"进行中"条目，防止 Agent 同时声称多个任务在进行。',
+      body: '带状态字段的结构化列表是最简可行的计划表示。为什么只允许一个进行中？因为模型无法真正并行——允许多个 in_progress 会制造「多任务」假象，实际是 Agent 在多个半成品之间跳来跳去。',
       code: {
         lang: 'typescript',
         snippet: `const STATUS = { Pending: 'pending', Active: 'in_progress', Done: 'completed' } as const
@@ -87,7 +78,7 @@ function createAgenda() {
     },
     {
       title: 'Todo 工具',
-      body: '给 Agent 一个更新自己计划的工具，使计划在对话历史中保持可见。列表在每次调用时整体替换——Agent 拥有自己的计划，而不是宿主。',
+      body: '计划必须活在对话里，而不是系统提示里。工具让 Agent 把计划写进工具结果——可见、可更新、每轮刷新。每次调用整体替换（不合并）保证 Agent 掌控计划，宿主不越权。',
       code: {
         lang: 'typescript',
         snippet: `todo: ({ items }) => {
@@ -112,7 +103,7 @@ function createAgenda() {
     },
     {
       title: '指导 Agent 先规划再行动',
-      body: '工具只有在正确时机被使用才有价值。在系统提示词中明确要求在任务开始和计划变更时调用 todo 工具，是让整个系统生效的行为触发器。',
+      body: '工具只有在正确时机被调用才有价值。系统提示里明确要求：任务开始和计划变更时调用 todo。这个行为触发器与工具定义同样重要。',
       code: {
         lang: 'typescript',
         snippet: `const SYSTEM = \`You are a coding agent at \${WORKDIR}.
@@ -122,7 +113,7 @@ Use bash, read_file, write_file, edit_file to complete tasks.\``,
     },
     {
       title: '漂移守卫',
-      body: '长任务中，上下文填满后 todo 工具会悄悄从模型的注意力中消失。统计自上次更新以来的轮次，当计数超过阈值时将提醒追加到最后一条工具结果中，把计划重新带回焦点。',
+      body: '即便有 todo 工具，长任务仍会导致模型停止更新。漂移守卫统计自上次 todo 调用以来的轮次；超过阈值（如 3 轮）后，将提醒追加到最后一条工具结果。计划无需重新写系统提示即可重新浮现——干预最小，效果最大。',
       code: {
         lang: 'typescript',
         snippet: `let staleTurns = 0
