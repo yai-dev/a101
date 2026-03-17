@@ -1,0 +1,8 @@
+node_modules
+.next
+out
+.env
+agenda.txt
+.tasks
+.shared
+.cursor
